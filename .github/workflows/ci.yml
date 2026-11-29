@@ -1,0 +1,42 @@
+name: CI build (no release)
+# Compiles the app and uploads the APKs as artifacts so a change can be tested on a real
+# device BEFORE it goes out to everyone. This never publishes a release – only a push to
+# main (build.yml) does that. Runs on any branch except main, and on demand.
+run-name: CI build – ${{ github.event.head_commit.message || github.ref_name }}
+
+on:
+  push:
+    branches-ignore: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build the APKs (both flavours)
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Collect them
+        run: |
+          o=app/build/outputs/apk
+          cp "$o/tv/release/app-tv-release.apk" StarkTV.apk
+          cp "$o/phone/release/app-phone-release.apk" StarkTV-Phone.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StarkTV-test-apks
+          path: StarkTV*.apk

@@ -3,6 +3,18 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.28 — Download films and series to watch offline
+- New **Downloads** in the menu (phone and Fire Stick). Open a film and tap **Download**, or open a series and tap
+  **Download season**, to save them on the device. Great for watching on the phone with no internet – on a train,
+  a plane, or anywhere the signal drops.
+- The Downloads list shows progress, lets you play a saved item straight from the device, and delete ones you've
+  finished with to free up space. Downloads keep going in the background (with a notification) even if you leave
+  StarkTV, and carry on if the connection drops.
+- Heads-up: films and episodes are big (often 0.5–2 GB each), so keep an eye on your phone's free space; delete
+  them from Downloads when you're done. Downloads are phone/Fire Stick only – the Windows app doesn't have them.
+- Also fixed: the "Update available" box used to hide behind the Settings screen when you tapped "Check for
+  updates" by hand. It now closes Settings and shows the box so you can actually tap Update.
+
 ## 4.27 — PC: VLC is built in, and full screen works with it
 - **PC:** VLC now comes inside StarkTV. Nothing extra to install, and StarkTV no longer opens VLC as a separate
   program (only if you have typed an external player into Settings).
