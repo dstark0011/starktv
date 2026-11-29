@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, safeStorage, session, Menu, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, session, Menu, screen, net } = require('electron');
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
@@ -310,6 +310,8 @@ function liveServer() {
 const isLiveUrl = u => !/\/(movie|series)\//.test(u) && !/\.m3u8(\?|$)/i.test(u) && /^https?:/i.test(u);
 ipcMain.handle('open-link', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
 ipcMain.on('app-version', e => { e.returnValue = app.getVersion().replace(/\.0$/, ''); });
+// update from inside the app: download, unpack, swap the files, start the new version (updater.js + update.ps1)
+require('./updater').setup({ app, ipcMain, net, log: mainLog });
 ipcMain.on('live-opts', (_e, o) => { if (o && o.delay != null) LB.delay = Math.max(0, +o.delay) * 1000; });
 // the built-in player uses the same buffer
 ipcMain.handle('live-open', async (_e, url) => {

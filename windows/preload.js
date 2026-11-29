@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('native', {
   onPlayerStatus: cb => ipcRenderer.on('player-status', (_e, t) => cb(t)),
   version: () => ipcRenderer.sendSync('app-version'),
   openLink: url => ipcRenderer.invoke('open-link', url),
+  selfUpdate: url => ipcRenderer.invoke('self-update', url),
+  onUpdate: cb => ipcRenderer.on('upd-status', (_e, s) => cb(s)),
   liveOptions: o => ipcRenderer.send('live-opts', o),
   liveOpen: url => ipcRenderer.invoke('live-open', url),
   liveClose: () => ipcRenderer.send('live-close'),
