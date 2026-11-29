@@ -20,9 +20,10 @@ $panel.Dock = 'Fill'
 $panel.BackColor = [System.Drawing.Color]::Black
 $f.Controls.Add($panel)
 
-$owner = New-Object System.Windows.Forms.NativeWindow
-if ($Owner -ne 0) { $owner.AssignHandle([IntPtr]$Owner) }
-$f.Show($owner)
+# PowerShell names ignore case, so this can't be called $owner: that's the [Int64] $Owner above
+$ownerWin = New-Object System.Windows.Forms.NativeWindow
+if ($Owner -ne 0) { $ownerWin.AssignHandle([IntPtr]$Owner) }
+$f.Show($ownerWin)
 
 $out = [Console]::Out
 $out.WriteLine('HWND ' + $panel.Handle.ToInt64()); $out.Flush()
