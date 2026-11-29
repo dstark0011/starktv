@@ -3,6 +3,12 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.25 — PC: no-sound channels stay inside StarkTV
+- **PC:** on a channel whose audio the built-in player can't decode (usually Dolby), the "No sound" button now plays
+  it in the VLC built into StarkTV — picture in the window, full screen works — instead of launching VLC as a
+  separate app. The channel is unpinned from the built-in player and remembered, so it opens straight in VLC next
+  time.
+
 ## 4.24 — PC: click the picture for full screen, and drag to resize it
 - **PC:** click the picture to go full screen, with VLC or the built-in player. Double-click switches between full
   screen and the small picture, and Esc leaves full screen. Clicks didn't reach StarkTV once the VLC picture was

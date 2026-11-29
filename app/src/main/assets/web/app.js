@@ -651,8 +651,14 @@ function checkSound(codec, again) {
     playVlc(S.current.url, 'No sound from the built-in player – switched to VLC for this channel.');
   } else if (decoded === 0 && codec !== 'none') {
     const dolby = /ac-?3|ec-?3|eac3|dolby/i.test(codec);
-    soundWarn(`<b>No sound on this channel.</b> Its audio is ${dolby ? 'Dolby Digital (' + esc(codec) + ')' : esc(codec || 'in a format')} the built-in player can’t decode. <button class="ghost" id="swVlc">Open in VLC for sound</button>`);
-    $('#swVlc').onclick = () => $('#btnExt').click();
+    const embed = !TV && window.native?.vlc && S.current?.url;          // PC: the VLC built into StarkTV (picture stays in the window, full screen works)
+    soundWarn(`<b>No sound on this channel.</b> Its audio is ${dolby ? 'Dolby Digital (' + esc(codec) + ')' : esc(codec || 'in a format')} the built-in player can’t decode. <button class="ghost" id="swVlc">${embed ? 'Play in VLC for sound' : 'Open in VLC for sound'}</button>`);
+    $('#swVlc').onclick = () => {
+      if (!embed) return $('#btnExt').click();                          // TV, or no embedded VLC: the external player
+      const k = vlcKey(S.current); builtinSet.delete(k); store.set('builtinChannels', [...builtinSet]);   // unpin from built-in: it can't do this channel's sound
+      rememberVlc(S.current);                                           // open straight in VLC next time
+      playVlc(S.current.url, 'Switched to VLC for sound on this channel.');
+    };
   }
 }
 function msg(t, bad) { const m = $('#playerMsg'); m.textContent = t || ''; m.classList.toggle('bad', !!bad); m.hidden = !t; }
