@@ -3,6 +3,14 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.27 — PC: VLC is built in, and full screen works with it
+- **PC:** VLC now comes inside StarkTV. Nothing extra to install, and StarkTV no longer opens VLC as a separate
+  program (only if you have typed an external player into Settings).
+- **PC:** full screen with VLC now fills the screen. In Live TV it left the picture about a third of the height.
+  There is a *Full screen* button on the VLC bar; in full screen the bar sits along the bottom with *Exit full
+  screen* and tucks away while the mouse is still. Esc leaves full screen too.
+- **PC:** the download is bigger, because VLC is inside it.
+
 ## 4.26 — PC: updates install themselves
 - **PC:** "Update now" does the whole update inside StarkTV: it downloads the new version, installs it and opens
   again. No browser, no download link, no unzipping. Settings → *Check for updates* does the same.

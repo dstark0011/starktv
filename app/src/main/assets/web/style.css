@@ -268,7 +268,7 @@ label.check input{width:auto;margin:0}
 #vlcVol{min-width:38px;text-align:center;font-variant-numeric:tabular-nums}
 #vlcBuiltin{margin-left:auto}
 .player-wrap.vlc-on video{visibility:hidden}
-body.vlc-full .player-wrap{position:fixed;inset:0;z-index:200;max-height:none;height:100vh;width:100vw;aspect-ratio:auto}
+body.vlc-full .player-wrap{position:fixed;inset:0;z-index:200;max-height:none!important;height:100vh!important;width:100vw;aspect-ratio:auto}   /* !important: the Live TV view sets its own picture height */
 
 /* start-up screen while the saved playlist reconnects */
 .splash{position:fixed;inset:0;z-index:500;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:radial-gradient(900px 500px at 50% 40%,#1c3448 0,transparent 70%),var(--bg)}
@@ -579,3 +579,8 @@ body.resizing-v{cursor:row-resize}
 .main.ph-n:not(.guide-mode) .player-wrap{height:var(--pH-n);max-height:none;aspect-ratio:auto}
 .main.ph-g.guide-mode .player-wrap{height:var(--pH-g);max-height:none}
 body.vlc-full .p-sizer,.main.film-play .p-sizer,html.tv .p-sizer{display:none}
+/* PC, VLC full screen: the VLC bar sits along the bottom and tucks away while the mouse is still */
+body.vlc-full:not(.vlc-bar-off) .player-wrap{height:calc(100vh - 40px)!important}
+body.vlc-full .vlc-bar{position:fixed;left:0;right:0;bottom:0;z-index:210;height:40px;box-sizing:border-box;flex-wrap:nowrap;overflow:hidden;border-bottom:0;border-top:1px solid var(--line)}
+body.vlc-full.vlc-bar-off .vlc-bar{display:none}
+body.vlc-full #vlcBuiltin{display:none}
