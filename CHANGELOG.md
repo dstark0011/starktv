@@ -3,6 +3,16 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.24 — PC: click the picture for full screen, and drag to resize it
+- **PC:** click the picture to go full screen, with VLC or the built-in player. Double-click switches between full
+  screen and the small picture, and Esc leaves full screen. Clicks didn't reach StarkTV once the VLC picture was
+  showing in 4.23, because VLC's window swallowed them. Fixed.
+- **PC:** a drag bar under the picture: drag it up or down to make the picture smaller or bigger. The guide and the
+  other pages remember their own size. Double-click the bar to put it back.
+- **PC:** the built-in player no longer hands channels to VLC too eagerly. It now waits a few seconds longer before
+  deciding a channel has no sound, and once you press *Use built-in player* on a channel it stays on the built-in
+  player. The list of channels that had been moved to VLC is cleared once.
+
 ## 4.23 — PC: VLC channels play in the window again
 - **PC:** channels that need VLC showed a black picture ("video window did not start"). A naming clash in the
   little video-window helper stopped it opening. Fixed.

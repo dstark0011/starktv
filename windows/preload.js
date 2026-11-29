@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('native', {
   liveOptions: o => ipcRenderer.send('live-opts', o),
   liveOpen: url => ipcRenderer.invoke('live-open', url),
   liveClose: () => ipcRenderer.send('live-close'),
+  setFull: on => ipcRenderer.send('win-full', !!on),
   vlc: {
     play: url => ipcRenderer.invoke('vlc-play', url),
     stop: () => ipcRenderer.invoke('vlc-stop'),

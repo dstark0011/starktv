@@ -571,3 +571,11 @@ html.phone .nf-modal{z-index:600}
 html.phone .nf-dlg{max-height:100vh;overflow-y:auto;overscroll-behavior:contain}
 html.phone .nf-eplist{max-height:none!important;overflow:visible!important}
 .nf-loading{padding:60px 40px;font-size:20px;color:var(--dim);outline:none}
+/* PC: drag bar under the picture */
+.p-sizer{height:8px;margin:-4px 0;position:relative;z-index:20;cursor:row-resize;touch-action:none;flex:none}
+.p-sizer::after{content:"";position:absolute;left:0;right:0;top:3px;height:2px;background:transparent;transition:background .15s}
+.p-sizer:hover::after,.p-sizer.drag::after{background:var(--accent)}
+body.resizing-v{cursor:row-resize}
+.main.ph-n:not(.guide-mode) .player-wrap{height:var(--pH-n);max-height:none;aspect-ratio:auto}
+.main.ph-g.guide-mode .player-wrap{height:var(--pH-g);max-height:none}
+body.vlc-full .p-sizer,.main.film-play .p-sizer,html.tv .p-sizer{display:none}

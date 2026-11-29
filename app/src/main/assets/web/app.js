@@ -540,8 +540,11 @@ function stopBuiltin() {
 /* ---------- Embedded VLC engine ----------
    Settings → Player: "auto" = built-in first, VLC for channels it can't play or hear; "vlc" = always VLC; "builtin" = never. */
 const vlcKey = it => (it.kind || 'live') + ':' + (it.parent?.id || it.id);
+if (!TV && !store.get('vlcReset424', false)) { store.set('vlcChannels', []); store.set('vlcReset424', true); }   // 4.24: forget channels moved to VLC too eagerly
 const vlcSet = new Set(store.get('vlcChannels', []));
-function rememberVlc(it) { vlcSet.add(vlcKey(it)); store.set('vlcChannels', [...vlcSet].slice(-500)); }
+function rememberVlc(it) { if (builtinSet.has(vlcKey(it))) return; vlcSet.add(vlcKey(it)); store.set('vlcChannels', [...vlcSet].slice(-500)); }
+const builtinSet = new Set(store.get('builtinChannels', []));   // channels you've sent back to the built-in player: never switch them to VLC on our own
+const autoVlcOk = () => S.settings.engine === 'auto' && window.native?.vlc && S.current?.url && !builtinSet.has(vlcKey(S.current));
 function wantsVlc(it) {
   if (TV) return true;
   if (!window.native?.vlc || S.settings.engine === 'builtin') return false;
@@ -581,14 +584,29 @@ function toggleFull() {
   if (S.engineNow === 'vlc') {                    // VLC's window isn't part of the page, so make the whole window full screen and stretch the player
     const on = !document.body.classList.contains('vlc-full');
     document.body.classList.toggle('vlc-full', on);
-    if (on) document.documentElement.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen();
+    if (window.native.setFull) window.native.setFull(on);
+    else if (on) document.documentElement.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen();
     setTimeout(sendVlcBounds, 300);
   } else $('#playerWrap').requestFullscreen?.();
 }
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('vlc-full')) { document.body.classList.remove('vlc-full'); setTimeout(sendVlcBounds, 300); } });
 new ResizeObserver(sendVlcBounds).observe($('#playerWrap'));
 window.addEventListener('resize', sendVlcBounds);
-window.native?.vlc?.onEvent(ev => { if (ev === 'dblclick') toggleFull(); });
+window.native?.vlc?.onEvent(ev => {            // clicks on VLC's window come from the PC app
+  if (ev === 'dblclick') toggleFull();
+  else if (ev === 'click' && !document.body.classList.contains('vlc-full')) toggleFull();
+});
+if (!TV) {                                        // PC: click the picture for full screen (the controls bar still works as normal)
+  const v = $('#video');
+  let enteredAt = 0;
+  v.addEventListener('click', e => {
+    if (document.fullscreenElement || !S.current) return;
+    if (e.clientY > v.getBoundingClientRect().bottom - 52) return;     // play / seek / volume bar
+    e.preventDefault(); enteredAt = Date.now(); toggleFull();
+  });
+  v.addEventListener('dblclick', e => { if (Date.now() - enteredAt < 700) { e.preventDefault(); e.stopPropagation(); } }, true);  // that second click was part of the first
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('vlc-full')) toggleFull(); });
 window.native?.vlc?.onState(s => {
   if (S.engineNow !== 'vlc') return;
   const st = $('#vlcState'); st.dataset.s = s.state;
@@ -613,19 +631,22 @@ $('#vlcMute').onclick = async () => {
 $('#vlcBuiltin').onclick = () => {                 // try the built-in player again for this channel
   if (!S.current?.url) return;
   vlcSet.delete(vlcKey(S.current)); store.set('vlcChannels', [...vlcSet]);
+  builtinSet.add(vlcKey(S.current)); store.set('builtinChannels', [...builtinSet].slice(-500));
   const c = S.current; stopPlayer(); setTimeout(() => startItem(c, c.url, c.title), 800);
 };
 
 /* no-sound check: a muted player, or audio the built-in player can't decode (usually Dolby AC-3 / E-AC-3) */
 function soundWarn(html) { const w = $('#soundWarn'); if (!w) return; w.innerHTML = html; w.hidden = !html; }
-function checkSound(codec) {
+function checkSound(codec, again) {
   if (video.paused) return;
+  // no audio decoded yet and the format isn't known: give it a few more seconds before deciding there's no sound
+  if (!again && !codec && video.webkitAudioDecodedByteCount === 0) { const id = playId; setTimeout(() => { if (id === playId) checkSound(codec, true); }, 6000); return; }
   const decoded = video.webkitAudioDecodedByteCount;
   window.native?.log?.(`audio: codec=${codec || '?'} decoded=${decoded} muted=${video.muted} vol=${video.volume.toFixed(2)} (${S.current?.name || ''})`);
   if (video.muted || video.volume === 0) {
     soundWarn(`<b>Sound is muted.</b> <button class="ghost" id="swUnmute">Unmute</button>`);
     $('#swUnmute').onclick = () => { video.muted = false; if (!video.volume) video.volume = 1; soundWarn(''); };
-  } else if (decoded === 0 && codec !== 'none' && S.settings.engine === 'auto' && window.native?.vlc && S.current?.url) {
+  } else if (decoded === 0 && codec !== 'none' && autoVlcOk()) {
     rememberVlc(S.current);                       // next time this channel opens straight in VLC
     playVlc(S.current.url, 'No sound from the built-in player – switched to VLC for this channel.');
   } else if (decoded === 0 && codec !== 'none') {
@@ -670,7 +691,7 @@ function play(url, isLive, fallback, attempt = 0, busy = 0) {
     }
     if (fallback) { const f = fallback; fallback = null; play(f, isLive, null); return; }
     if (isLive && attempt < 2) { setTimeout(() => { if (id === playId) play(url, isLive, null, attempt + 1); }, 1500); return; }
-    if (!/\b469\b/.test(why) && S.settings.engine === 'auto' && window.native?.vlc && S.current?.url) { rememberVlc(S.current); playVlc(S.current.url, 'The built-in player couldn’t play this – using VLC.'); return; }
+    if (!/\b469\b/.test(why) && autoVlcOk()) { rememberVlc(S.current); playVlc(S.current.url, 'The built-in player couldn’t play this – using VLC.'); return; }
     msg(/\b469\b/.test(why) ? 'Your provider refused the stream (469 – all connections on your account are in use). Stop it on other devices, or wait a minute.' : `Can’t play this here (${why}). Try “Open in VLC”.`, true);
   };
   const resume = () => { rebuf = false; video.play().catch(() => {}); };
@@ -2279,6 +2300,33 @@ document.querySelectorAll('.resizer').forEach(h => {
   };
   h.ondblclick = () => { delete colW[k]; applyCols(); store.set('cols', colW); };
 });
+
+/* ---------- PC: drag the bar under the picture to make it bigger or smaller ---------- */
+(() => {
+  const h = document.getElementById('playerSizer'); if (!h || TV) return;
+  const main = document.querySelector('.main'), wrap = $('#playerWrap');
+  const ph = store.get('playerH', {});             // one height for the guide, one for the other pages
+  const key = () => main.classList.contains('guide-mode') ? 'g' : 'n';
+  function applyPH() {
+    for (const k of ['g', 'n']) {
+      main.classList.toggle('ph-' + k, !!ph[k]);
+      if (ph[k]) main.style.setProperty('--pH-' + k, ph[k] + 'px'); else main.style.removeProperty('--pH-' + k);
+    }
+  }
+  applyPH();
+  h.onpointerdown = e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add('drag'); document.body.classList.add('resizing', 'resizing-v');
+    const k = key(), y0 = e.clientY, h0 = wrap.getBoundingClientRect().height;
+    const max = Math.max(160, window.innerHeight - 160);   // always leave some of the guide showing
+    h.onpointermove = ev => { ph[k] = Math.round(Math.min(max, Math.max(140, h0 + ev.clientY - y0))); applyPH(); };
+    h.onpointerup = h.onlostpointercapture = () => {
+      h.onpointermove = h.onpointerup = h.onlostpointercapture = null;
+      h.classList.remove('drag'); document.body.classList.remove('resizing', 'resizing-v'); store.set('playerH', ph); sendVlcBounds();
+    };
+  };
+  h.ondblclick = () => { delete ph[key()]; applyPH(); store.set('playerH', ph); };
+})();
 
 /* ---------- Login screen ---------- */
 let mode = 'xtream', editId = null;
