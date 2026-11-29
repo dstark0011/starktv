@@ -573,26 +573,44 @@ function sendVlcBounds() {
   const r = $('#playerWrap').getBoundingClientRect();
   window.native?.vlc?.bounds({ x: r.left, y: r.top, w: r.width, h: r.height });
 }
+const vlcInside = () => !TV && !!window.native?.vlc && !S.settings.player;      // PC: play with the VLC that comes inside StarkTV
+function extLabel() { if (!TV) $('#btnExt').textContent = vlcInside() ? 'Play with VLC' : 'Open in external player'; }
 function vlcUi(on) {
   $('#vlcBar').hidden = !on; $('#playerWrap').classList.toggle('vlc-on', on);
+  if (vlcInside()) $('#btnExt').hidden = on; else $('#btnExt').hidden = false;       // already playing with VLC: nothing to offer
   $('#btnLive').hidden = on || S.current?.kind !== 'live';
-  if (!on) { clearTimeout(vlcWatch); if (document.body.classList.contains('vlc-full')) toggleFull(); }
+  if (!on) { clearTimeout(vlcWatch); if (document.body.classList.contains('vlc-full')) vlcFull(false); }
+}
+// PC, VLC full screen: VLC's window isn't part of the page, so the whole StarkTV window goes full screen and the player is stretched.
+// The VLC bar stays along the bottom (Exit full screen, pause, volume) and tucks away while the mouse is still.
+let barTimer = null, mouseSeen = false;
+function vlcFull(on) {
+  document.body.classList.toggle('vlc-full', on); document.body.classList.remove('vlc-bar-off'); clearTimeout(barTimer);
+  if (window.native.setFull) window.native.setFull(on);
+  else if (on) document.documentElement.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen();
+  const fb = $('#vlcFull'); if (fb) fb.textContent = on ? 'Exit full screen' : 'Full screen';
+  if (on) fullBarKick();
+  setTimeout(sendVlcBounds, 300);
+}
+function fullBarKick() {                          // show the bar; hide it again after a few seconds without the mouse moving
+  if (!document.body.classList.contains('vlc-full')) return;
+  if (document.body.classList.contains('vlc-bar-off')) { document.body.classList.remove('vlc-bar-off'); setTimeout(sendVlcBounds, 60); }
+  clearTimeout(barTimer);
+  // only tuck the bar away once the PC app has shown it can report mouse movement – otherwise there'd be no way to get it back
+  if (mouseSeen) barTimer = setTimeout(() => { if (document.body.classList.contains('vlc-full')) { document.body.classList.add('vlc-bar-off'); setTimeout(sendVlcBounds, 60); } }, 3500);
 }
 function toggleFull() {
   if (TV) { if (S.engineNow === 'vlc') window.native.vlc.fullscreen(!S.tvFull); return; }
-  if (S.engineNow === 'vlc') {                    // VLC's window isn't part of the page, so make the whole window full screen and stretch the player
-    const on = !document.body.classList.contains('vlc-full');
-    document.body.classList.toggle('vlc-full', on);
-    if (window.native.setFull) window.native.setFull(on);
-    else if (on) document.documentElement.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen();
-    setTimeout(sendVlcBounds, 300);
-  } else $('#playerWrap').requestFullscreen?.();
+  if (S.engineNow === 'vlc') vlcFull(!document.body.classList.contains('vlc-full'));
+  else $('#playerWrap').requestFullscreen?.();
 }
+if ($('#vlcFull')) { if (TV) $('#vlcFull').remove(); else { $('#vlcFull').onclick = () => toggleFull(); $('#vlcBar').addEventListener('mousemove', fullBarKick); } }
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('vlc-full')) { document.body.classList.remove('vlc-full'); setTimeout(sendVlcBounds, 300); } });
 new ResizeObserver(sendVlcBounds).observe($('#playerWrap'));
 window.addEventListener('resize', sendVlcBounds);
 window.native?.vlc?.onEvent(ev => {            // clicks on VLC's window come from the PC app
-  if (ev === 'dblclick') toggleFull();
+  if (ev === 'mouse') { mouseSeen = true; fullBarKick(); }
+  else if (ev === 'dblclick') toggleFull();
   else if (ev === 'click' && !document.body.classList.contains('vlc-full')) toggleFull();
 });
 if (!TV) {                                        // PC: click the picture for full screen (the controls bar still works as normal)
@@ -695,7 +713,7 @@ function play(url, isLive, fallback, attempt = 0, busy = 0) {
     if (fallback) { const f = fallback; fallback = null; play(f, isLive, null); return; }
     if (isLive && attempt < 2) { setTimeout(() => { if (id === playId) play(url, isLive, null, attempt + 1); }, 1500); return; }
     if (!/\b469\b/.test(why) && autoVlcOk()) { rememberVlc(S.current); playVlc(S.current.url, 'The built-in player couldn’t play this – using VLC.'); return; }
-    msg(/\b469\b/.test(why) ? 'Your provider refused the stream (469 – all connections on your account are in use). Stop it on other devices, or wait a minute.' : `Can’t play this here (${why}). Try “Open in VLC”.`, true);
+    msg(/\b469\b/.test(why) ? 'Your provider refused the stream (469 – all connections on your account are in use). Stop it on other devices, or wait a minute.' : `Can’t play this here (${why}). Try “${TV ? 'Open in VLC' : $('#btnExt').textContent}”.`, true);
   };
   const resume = () => { rebuf = false; video.play().catch(() => {}); };
 
@@ -1706,6 +1724,8 @@ $('#btnFull').onclick = () => toggleFull();
 $('#btnExt').onclick = async () => {
   if (!S.current?.url) return;
   const c = S.current;
+  // PC: VLC is part of StarkTV, so this plays in the window. A separate program only opens if one is set in Settings.
+  if (vlcInside()) { if (S.engineNow !== 'vlc') { rememberVlc(c); playVlc(c.url, 'Playing with VLC…'); } return; }
   // hang up our own connection first, or the provider sees two and refuses VLC (469)
   stopPlayer(); soundWarn(''); msg('Opening in VLC…');
   await new Promise(r => setTimeout(r, c.kind === 'live' ? 1500 : 200));
@@ -1714,6 +1734,7 @@ $('#btnExt').onclick = async () => {
   msg(`${r.installed ? 'VLC installed. ' : ''}Playing in ${/vlc/i.test(r.player) ? 'VLC' : r.player} – pick a channel here to watch in StarkTV again.`);
 };
 window.native?.onPlayerStatus?.(t => msg(t));
+extLabel();
 document.addEventListener('keydown', e => {
   if (S.profile && ((e.ctrlKey && (e.key === 'f' || e.key === 'F')) || (e.key === '/' && !e.target.matches('input,select')))) {
     e.preventDefault(); if (!isSearch()) setSection('search'); else $('#itemSearch').select(); return;
@@ -2279,7 +2300,7 @@ $('#setSave').onclick = () => {
     liveDelay: +$('#setDelay').value, rewindMin: +$('#setRewind').value, osdTime: +$('#setOsd').value,
     netMode: $('#setNet').value, netSwitch: $('#setNetSwitch').value, netDot: $('#setNetDot').value, clock: $('#setClock').value, subs: $('#setSubs').value, autoUpdate: $('#setAuto') ? $('#setAuto').checked : S.settings.autoUpdate !== false };
   if (S.settings.netMode !== 'auto') store.set('slowAuto', false);
-  store.set('settings', S.settings);
+  store.set('settings', S.settings); extLabel();
   if (!TV) window.native?.liveOptions?.({ delay: liveDelayNow() });
   if (TV) window.AndroidBridge.setOptions?.(JSON.stringify({ delay: liveDelayNow(), keepMin: +S.settings.rewindMin || 30, subs: S.settings.subs || 'off' }));
   if (S.section !== 'fav' && S.section !== 'recent') { renderCats(); renderItems(); }

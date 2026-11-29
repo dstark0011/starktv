@@ -102,6 +102,8 @@ const playerCandidates = () => {
 };
 
 const findPlayer = custom => (custom ? [custom, ...playerCandidates()] : playerCandidates()).find(p => p && fs.existsSync(p));
+// VLC comes inside the StarkTV folder (StarkTV\vlc); a VLC installed on the PC is only the fallback
+const ownVlc = () => { const p = path.join(path.dirname(process.execPath), 'vlc', 'vlc.exe'); return fs.existsSync(p) ? p : null; };
 const mainLog = line => { const txt = `${new Date().toISOString()} ${line}\n`; for (const f of [path.join(path.dirname(process.execPath), 'starktv-log.txt'), dataFile('starktv-log.txt')]) { try { fs.appendFileSync(f, txt); } catch {} } };
 
 // no VLC on this PC → install it with Windows' own package manager (winget), straight from VideoLAN
@@ -120,7 +122,7 @@ function installVlc() {
 }
 
 ipcMain.handle('open-external-player', async (e, url, title, custom) => {
-  let exe = findPlayer(custom), installed = false;
+  let exe = (custom && fs.existsSync(custom) ? custom : null) || ownVlc() || findPlayer(custom), installed = false;
   if (!exe) {
     try { e.sender.send('player-status', 'VLC isn’t installed – installing it now (first time only, about a minute)…'); } catch {}
     await installVlc();
@@ -191,9 +193,10 @@ async function vlcStart() {
   if (vlcState.proc) return true;
   if (vlcState.starting) return vlcState.starting;
   vlcState.starting = (async () => {
-    let exe = findPlayer('');
+    let exe = ownVlc() || findPlayer('');
     if (!exe || !/vlc/i.test(exe)) { await installVlc(); exe = findPlayer(''); }
     if (!exe || !/vlc/i.test(exe)) throw new Error('VLC isn’t installed and couldn’t be installed automatically.');
+    mainLog('vlc: using ' + (exe === ownVlc() ? 'the copy inside StarkTV' : exe));
     const hwnd = await vlcHost.start();
     vlcState.port = 40000 + Math.floor(Math.random() * 9000);
     vlcState.pass = require('crypto').randomBytes(12).toString('hex');
@@ -367,7 +370,18 @@ ipcMain.handle('vlc-stop', async () => {
 });
 ipcMain.handle('vlc-cmd', async (_e, q) => (vlcState.proc ? vlcReq(q) : null));
 ipcMain.on('vlc-bounds', (_e, r) => { vlcState.rect = r; vlcPlace(); });
-ipcMain.on('win-full', (_e, on) => { try { mainWin?.setFullScreen(!!on); } catch {} setTimeout(vlcPlace, 300); });
+// VLC's window swallows the mouse, so while the picture fills the screen tell the page when the mouse moves (it shows its control bar)
+let fullWatch = null;
+ipcMain.on('win-full', (_e, on) => {
+  try { mainWin?.setFullScreen(!!on); } catch {}
+  setTimeout(vlcPlace, 300);
+  clearInterval(fullWatch); fullWatch = null;
+  if (!on) return;
+  let last = null;
+  fullWatch = setInterval(() => {
+    try { const pt = screen.getCursorScreenPoint(); if (last && (pt.x !== last.x || pt.y !== last.y)) mainWin?.webContents.send('vlc-event', 'mouse'); last = pt; } catch {}
+  }, 250);
+});
 ipcMain.on('vlc-visible', (_e, v) => {           // the page hides the video window while a dialog is open over it
   if (!vlcState.wantShow) return;
   vlcState.visible = !!v; vlcHost.send(v ? 'show' : 'hide'); if (v) vlcPlace();

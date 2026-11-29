@@ -179,6 +179,19 @@ jobs:
           npx @electron/packager . "StarkTV v${{ steps.has.outputs.v }}" --platform=win32 --arch=x64 --icon=starktv.ico --out=dist --overwrite \
             --ignore="^/dist" --ignore="^/README.txt" --app-copyright="StarkTV"
           cd dist && mv "StarkTV v${{ steps.has.outputs.v }}-win32-x64" StarkTV
+          # VLC ships inside StarkTV (StarkTV\vlc), so nothing has to be installed on the PC.
+          # An unmodified copy from VideoLAN, checked against the checksum VideoLAN publishes for it.
+          VLC_V=3.0.21
+          curl -fsSL --retry 3 -o vlc.zip "https://get.videolan.org/vlc/$VLC_V/win64/vlc-$VLC_V-win64.zip"
+          want=$(curl -fsSL --retry 3 "https://download.videolan.org/pub/videolan/vlc/$VLC_V/win64/vlc-$VLC_V-win64.zip.sha256" | awk '{print tolower($1)}')
+          got=$(sha256sum vlc.zip | awk '{print $1}')
+          echo "VLC $VLC_V sha256: wanted $want, got $got"
+          if [ ${#want} -ne 64 ] || [ "$want" != "$got" ]; then echo "The VLC download does not match VideoLAN's checksum - stopping"; exit 1; fi
+          7z x vlc.zip -ovlc-tmp > /dev/null
+          mv "vlc-tmp/vlc-$VLC_V" StarkTV/vlc
+          rm -rf StarkTV/vlc/locale StarkTV/vlc/skins vlc.zip vlc-tmp
+          printf 'This folder is an unmodified copy of VLC media player %s for Windows (GPL, see COPYING.txt), from https://www.videolan.org\r\nSource code: https://download.videolan.org/pub/videolan/vlc/%s/vlc-%s.tar.xz\r\n' "$VLC_V" "$VLC_V" "$VLC_V" > StarkTV/vlc/StarkTV-note.txt
+          test -f StarkTV/vlc/vlc.exe && test -d StarkTV/vlc/plugins && test -d StarkTV/vlc/lua/http || { echo "VLC is not complete in the package - stopping"; exit 1; }
           7z a -tzip "$GITHUB_WORKSPACE/StarkTV-Windows.zip" StarkTV > /dev/null
           ls -la "$GITHUB_WORKSPACE"
       - uses: softprops/action-gh-release@v2
