@@ -3,6 +3,14 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.25 — PC: no-sound channels get their sound back
+- **PC:** 4.24 could leave a channel stuck silent. When a channel's audio is a format the built-in player can't
+  decode (usually Dolby), StarkTV switches it to the VLC built into StarkTV — picture in the window, sound, and the
+  Full screen button all work. 4.24's "stays on the built-in player" change stopped that switch for any channel
+  you'd put back on the built-in player, so you were left with no sound and only a separate VLC app to fall back on.
+  Now a no-sound channel always moves to the in-StarkTV VLC, the way it did before 4.24.
+- **PC:** if you ever are offered "Play in VLC for sound", it now uses that same in-StarkTV VLC, not a separate app.
+
 ## 4.24 — PC: click the picture for full screen, and drag to resize it
 - **PC:** click the picture to go full screen, with VLC or the built-in player. Double-click switches between full
   screen and the small picture, and Esc leaves full screen. Clicks didn't reach StarkTV once the VLC picture was
