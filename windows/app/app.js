@@ -2238,7 +2238,7 @@ function updShow(u) {
   const box = $('#updPop');
   box.innerHTML = `<div class="np-in"><div class="np-k up">UPDATE AVAILABLE</div><div class="np-t">StarkTV ${esc(u.name)}</div>
     ${u.notes.length ? `<ul class="up-notes">${u.notes.map(n => `<li>${esc(n.length > 120 ? n.slice(0, 117) + '…' : n)}</li>`).join('')}</ul>` : ''}
-    <div class="np-s" id="updMsg">${PHONE ? 'Downloads in your browser – then tap the download to install it.' : TV ? 'Downloads and installs in about a minute – StarkTV restarts afterwards.' : 'Downloads the new version in your browser.'}</div>
+    <div class="np-s" id="updMsg">${PHONE ? 'Downloads in your browser – then tap the download to install it.' : TV ? 'Downloads and installs in about a minute – StarkTV restarts afterwards.' : window.native?.selfUpdate ? 'Downloads and installs by itself – StarkTV closes and opens again when it’s done (a minute or two).' : 'Downloads the new version in your browser.'}</div>
     <div class="np-b"><button class="primary" data-up="go">Update now</button><button class="ghost" data-up="later">Later</button></div></div>`;
   box.hidden = false;
   if (TV && !PHONE) setTimeout(() => box.querySelector('[data-up="go"]')?.focus(), 50);
@@ -2247,9 +2247,14 @@ function updShow(u) {
     if (b.dataset.up === 'later') { store.set('updLater', { build: u.build, at: Date.now() }); box.hidden = true; return; }
     b.disabled = true; box.querySelector('[data-up="later"]').textContent = 'Close';
     if (TV) { $('#updMsg').textContent = 'Downloading…'; window.AndroidBridge.installUpdate(u.asset.browser_download_url); }
+    else if (window.native.selfUpdate) {            // PC: StarkTV downloads and installs it itself, then restarts
+      $('#updMsg').textContent = 'Downloading…';
+      window.native.selfUpdate(u.asset.browser_download_url).then(r => { if (!r?.ok) window.__updError(r?.error || 'something went wrong'); }, e => window.__updError(e.message));
+    }
     else { window.native.openLink(u.asset.browser_download_url); $('#updMsg').textContent = 'Downloading in your browser – when it’s done, close StarkTV, unzip it over your StarkTV folder and run the new StarkTV exe.'; }
   };
 }
+window.native?.onUpdate?.(st => { const m = $('#updMsg'); if (m && st?.text) m.textContent = st.text; });   // PC: download / install progress
 window.__updProgress = pct => { const m = $('#updMsg'); if (m) m.textContent = pct >= 100 ? 'Installing… confirm with “Install” / “Update” if asked.' : `Downloading… ${pct}%`; };
 window.__updBrowser = () => { const m = $('#updMsg'); if (m) m.textContent = 'Downloading in your browser – when it finishes, tap it (or open it from Downloads) and choose Update.'; };
 window.__updNeedPermission = () => { const m = $('#updMsg'); if (m) m.textContent = 'One-time step: switch on “Allow from this source” for StarkTV, then press Back – the update carries on.'; if (S.autoUpdating) window.AndroidBridge.toast?.('One-time: allow StarkTV to install updates, then press Back'); };

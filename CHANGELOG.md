@@ -3,6 +3,12 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.26 — PC: updates install themselves
+- **PC:** "Update now" does the whole update inside StarkTV: it downloads the new version, installs it and opens
+  again. No browser, no download link, no unzipping. Settings → *Check for updates* does the same.
+- **PC:** a desktop or taskbar shortcut is pointed at the new version for you, and the old program file is removed.
+- **PC:** this version still has to be installed the old way one last time; every update after it is one press.
+
 ## 4.25 — PC: no-sound channels get their sound back
 - **PC:** 4.24 could leave a channel stuck silent. When a channel's audio is a format the built-in player can't
   decode (usually Dolby), StarkTV switches it to the VLC built into StarkTV — picture in the window, sound, and the
