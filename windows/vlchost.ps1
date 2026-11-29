@@ -2,8 +2,15 @@
 # stdin commands:  bounds x y w h  |  show  |  hide  |  exit        stdout:  HWND <handle>  |  click  |  dblclick
 param([Int64]$Owner = 0)
 $ErrorActionPreference = 'Stop'
-Add-Type -Name Dpi -Namespace StarkTV -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
-[void][StarkTV.Dpi]::SetProcessDPIAware()
+Add-Type -Name Win -Namespace StarkTV -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
+[StructLayout(LayoutKind.Sequential)] public struct PT { public int X; public int Y; }
+[DllImport("user32.dll")] public static extern bool GetCursorPos(out PT p);
+[DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(PT p);
+[DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+'@
+[void][StarkTV.Win]::SetProcessDPIAware()
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
@@ -28,7 +35,24 @@ $f.Show($ownerWin)
 $out = [Console]::Out
 $out.WriteLine('HWND ' + $panel.Handle.ToInt64()); $out.Flush()
 $f.Add_Activated({ $out.WriteLine('activated'); $out.Flush() })
-$panel.Add_DoubleClick({ $out.WriteLine('dblclick'); $out.Flush() })
+
+# VLC draws in its own window inside ours and swallows the mouse, so watch the left button directly:
+# a press and release over the picture = 'click', two within 400 ms = 'dblclick'
+$script:down = $false; $script:onUs = $false; $script:pending = $false; $script:lastUp = [datetime]::MinValue
+function Test-Clicks {
+  $isDown = ([StarkTV.Win]::GetAsyncKeyState(1) -band 0x8000) -ne 0
+  if ($isDown -and -not $script:down) {
+    $pt = New-Object StarkTV.Win+PT; [void][StarkTV.Win]::GetCursorPos([ref]$pt)
+    $script:onUs = $script:shown -and ([StarkTV.Win]::GetAncestor([StarkTV.Win]::WindowFromPoint($pt), 2) -eq $f.Handle)
+  }
+  if (-not $isDown -and $script:down -and $script:onUs) {
+    $now = Get-Date
+    if ($script:pending -and ($now - $script:lastUp).TotalMilliseconds -lt 400) { $script:pending = $false; $out.WriteLine('dblclick'); $out.Flush() }
+    else { $script:pending = $true; $script:lastUp = $now }
+  }
+  if ($script:pending -and ((Get-Date) - $script:lastUp).TotalMilliseconds -ge 400) { $script:pending = $false; $out.WriteLine('click'); $out.Flush() }
+  $script:down = $isDown
+}
 
 $script:shown = $false
 $script:rect = @(-32000, -32000, 320, 180)
@@ -49,6 +73,7 @@ $timer.Add_Tick({
     }
     $script:task = $reader.ReadLineAsync()
   }
+  Test-Clicks
 })
 $timer.Start()
 [System.Windows.Forms.Application]::Run($f)

@@ -157,10 +157,11 @@ const vlcHost = {
           const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
           if (line.startsWith('HWND ')) res(+line.slice(5));
           else if (line === 'activated') { try { mainWin?.focus(); } catch {} }
-          else if (line === 'dblclick') { try { mainWin?.webContents.send('vlc-event', 'dblclick'); } catch {} }
+          else if (line === 'click' || line === 'dblclick') { mainLog('vlc picture: ' + line); try { mainWin?.webContents.send('vlc-event', line); } catch {} }
         }
       });
       p.stderr.on('data', d => mainLog('vlchost: ' + String(d).trim().slice(0, 300)));
+      mainLog('vlchost started');
       p.stdin.on('error', e => mainLog('vlchost stdin: ' + e.message));   // window helper already gone (EPIPE) – never crash over it
       p.on('exit', code => { mainLog('vlchost exited ' + code); if (this.proc === p) { this.proc = null; this.ready = null; } });
       p.on('error', e => rej(e));
@@ -364,6 +365,7 @@ ipcMain.handle('vlc-stop', async () => {
 });
 ipcMain.handle('vlc-cmd', async (_e, q) => (vlcState.proc ? vlcReq(q) : null));
 ipcMain.on('vlc-bounds', (_e, r) => { vlcState.rect = r; vlcPlace(); });
+ipcMain.on('win-full', (_e, on) => { try { mainWin?.setFullScreen(!!on); } catch {} setTimeout(vlcPlace, 300); });
 ipcMain.on('vlc-visible', (_e, v) => {           // the page hides the video window while a dialog is open over it
   if (!vlcState.wantShow) return;
   vlcState.visible = !!v; vlcHost.send(v ? 'show' : 'hide'); if (v) vlcPlace();
