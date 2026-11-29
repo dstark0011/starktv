@@ -3,6 +3,14 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.23 — PC: VLC channels play in the window again
+- **PC:** channels that need VLC showed a black picture ("video window did not start"). A naming clash in the
+  little video-window helper stopped it opening. Fixed.
+- **PC:** when the provider drops the live stream and briefly says "too many connections" (466), StarkTV now waits
+  a few seconds before reconnecting instead of hammering it.
+- **PC:** fixed a "JavaScript error occurred in the main process" (write EPIPE) box that could pop up when VLC
+  closed. Background slips like that now go in the log instead.
+
 ## 4.22 — Phone: tap the screen for the controls
 - Fixed on phones: in full screen, tapping the screen now brings up the controls – play/pause, the 10-second
   skip buttons, the seek bar, and the brightness (left) and volume (right) sliders. Tap again (or wait) to hide them.
