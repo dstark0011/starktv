@@ -56,6 +56,10 @@ ipcMain.on('log', (_e, line) => {
   for (const f of [path.join(path.dirname(process.execPath), 'starktv-log.txt'), dataFile('starktv-log.txt')]) { try { fs.appendFileSync(f, txt); } catch {} }
 });
 
+// A slip in the background (a helper closing, a dropped socket) goes in the log instead of a crash box
+process.on('uncaughtException', e => { try { mainLog('main error: ' + (e && e.stack || e)); } catch {} });
+process.on('unhandledRejection', e => { try { mainLog('main promise: ' + (e && e.stack || e)); } catch {} });
+
 let mainWin = null;
 function createWindow() {
   const b = readJson('window.json', {});
@@ -157,14 +161,15 @@ const vlcHost = {
         }
       });
       p.stderr.on('data', d => mainLog('vlchost: ' + String(d).trim().slice(0, 300)));
-      p.on('exit', () => { this.proc = null; this.ready = null; });
+      p.stdin.on('error', e => mainLog('vlchost stdin: ' + e.message));   // window helper already gone (EPIPE) – never crash over it
+      p.on('exit', code => { mainLog('vlchost exited ' + code); if (this.proc === p) { this.proc = null; this.ready = null; } });
       p.on('error', e => rej(e));
       setTimeout(() => rej(new Error('video window did not start')), 15000);
     });
     this.ready.catch(() => { this.ready = null; });
     return this.ready;
   },
-  send(cmd) { try { this.proc?.stdin.write(cmd + '\n'); } catch {} }
+  send(cmd) { const st = this.proc?.stdin; if (!st || st.destroyed || !st.writable) return; try { st.write(cmd + '\n'); } catch {} }
 };
 function vlcPlace() {
   if (!mainWin || !vlcState.rect || !vlcHost.proc) return;
@@ -224,7 +229,8 @@ class LiveBuffer {
       req = mod.get(this.url, { headers: { 'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20' }, timeout: 20000 }, res => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) { this.url = new URL(res.headers.location, this.url).toString(); res.resume(); return this.fetch(); }
         this.code = res.statusCode;
-        if (res.statusCode !== 200) { res.resume(); mainLog('live buffer: provider replied ' + res.statusCode); return this.retry(); }
+        // 4xx (e.g. 466/458 "too many connections"): the provider hasn't let go of the last connection yet – give it a few seconds
+        if (res.statusCode !== 200) { res.resume(); mainLog('live buffer: provider replied ' + res.statusCode); return this.retry(res.statusCode >= 400 ? 3000 : 0); }
         this.fails = 0;
         res.on('data', c => this.append(c));
         res.on('end', () => { mainLog('live buffer: stream ended, reconnecting'); this.retry(); });
@@ -235,10 +241,10 @@ class LiveBuffer {
     req.on('error', e => { mainLog('live buffer: ' + e.message); this.retry(); });
     this.req = req;
   }
-  retry() {
+  retry(min = 0) {
     if (this.stopped || this.retrying) return;
     this.retrying = true; this.fails++;
-    setTimeout(() => { this.retrying = false; this.fetch(); }, Math.min(5000, 800 * this.fails));
+    setTimeout(() => { this.retrying = false; this.fetch(); }, Math.max(min, Math.min(5000, 800 * this.fails)));
   }
   append(c) {
     if (this.stopped) return;
