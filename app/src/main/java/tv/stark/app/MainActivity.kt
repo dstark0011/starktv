@@ -61,7 +61,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.PlayerView
+import org.json.JSONArray
 import org.json.JSONObject
+import android.app.DownloadManager
+import android.os.Environment
 import java.io.File
 
 /**
@@ -636,6 +639,101 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
 
+    /* ---------------- downloads (films & episodes saved for offline viewing) ----------------
+       Android's DownloadManager does the work: it downloads in the background with its own notification,
+       retries, and keeps going if StarkTV is closed. We keep a small index (key -> download id + file) and
+       the page polls downloadStatus() for progress. A finished file plays through the normal player, from disk. */
+    private val dlIndexFile by lazy { File(filesDir, "downloads.json") }
+    private val dlManager by lazy { getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
+    private fun dlIndex(): JSONObject =
+        try { if (dlIndexFile.exists()) JSONObject(dlIndexFile.readText()) else JSONObject() } catch (_: Exception) { JSONObject() }
+    private fun dlSaveIndex(o: JSONObject) { try { dlIndexFile.writeText(o.toString()) } catch (_: Exception) {} }
+
+    private fun startDownloadImpl(key: String, url: String, name: String): Boolean {
+        return try {
+            val idx = dlIndex()
+            if (idx.has(key)) {
+                val e = idx.getJSONObject(key)
+                val existing = File(e.optString("file"))
+                if (existing.exists() || dlQueryState(e.optLong("dmId", -1)) == "running") return true
+                try { dlManager.remove(e.optLong("dmId", -1)) } catch (_: Exception) {}
+                idx.remove(key)
+            }
+            val ext = Regex("\\.([A-Za-z0-9]{2,4})(\\?|$)").find(url)?.groupValues?.get(1)?.lowercase() ?: "mp4"
+            val dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: File(filesDir, "downloads").also { it.mkdirs() }
+            val dest = File(dir, key.replace(Regex("[^A-Za-z0-9]"), "_") + "." + ext)
+            if (dest.exists()) dest.delete()
+            val req = DownloadManager.Request(android.net.Uri.parse(url))
+                .addRequestHeader("User-Agent", UA)
+                .setTitle(name)
+                .setDescription("StarkTV")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationUri(android.net.Uri.fromFile(dest))
+                .setAllowedOverRoaming(false)
+            val dmId = dlManager.enqueue(req)
+            idx.put(key, JSONObject().put("dmId", dmId).put("name", name)
+                .put("file", dest.absolutePath).put("uri", android.net.Uri.fromFile(dest).toString()))
+            dlSaveIndex(idx)
+            true
+        } catch (e: Exception) { log("download start: ${e.message}"); false }
+    }
+
+    private fun dlQueryState(dmId: Long): String {
+        if (dmId < 0) return "gone"
+        return try {
+            val c = dlManager.query(DownloadManager.Query().setFilterById(dmId))
+            if (c == null) "gone" else c.use {
+                if (!it.moveToFirst()) "gone"
+                else when (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
+                    DownloadManager.STATUS_SUCCESSFUL -> "done"
+                    DownloadManager.STATUS_FAILED -> "failed"
+                    DownloadManager.STATUS_PAUSED -> "paused"
+                    else -> "running"
+                }
+            }
+        } catch (_: Exception) { "failed" }
+    }
+
+    private fun downloadStatusImpl(): String {
+        val idx = dlIndex()
+        val arr = JSONArray()
+        for (key in idx.keys()) {
+            val e = idx.getJSONObject(key)
+            val dmId = e.optLong("dmId", -1)
+            var state = "gone"; var done = 0L; var total = 0L
+            try {
+                val c = dlManager.query(DownloadManager.Query().setFilterById(dmId))
+                if (c != null) c.use {
+                    if (it.moveToFirst()) {
+                        done = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                        total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                        state = when (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
+                            DownloadManager.STATUS_SUCCESSFUL -> "done"
+                            DownloadManager.STATUS_FAILED -> "failed"
+                            DownloadManager.STATUS_PAUSED -> "paused"
+                            else -> "running"
+                        }
+                    }
+                }
+            } catch (_: Exception) { state = "failed" }
+            if (state == "done" && !File(e.optString("file")).exists()) state = "gone"
+            val pct = if (total > 0) (done * 100 / total).toInt() else 0
+            arr.put(JSONObject().put("key", key).put("name", e.optString("name"))
+                .put("state", state).put("pct", pct).put("bytes", done).put("total", total)
+                .put("uri", e.optString("uri")))
+        }
+        return arr.toString()
+    }
+
+    private fun deleteDownloadImpl(key: String) {
+        val idx = dlIndex()
+        if (!idx.has(key)) return
+        val e = idx.getJSONObject(key)
+        try { dlManager.remove(e.optLong("dmId", -1)) } catch (_: Exception) {}
+        try { File(e.optString("file")).delete() } catch (_: Exception) {}
+        idx.remove(key); dlSaveIndex(idx)
+    }
+
     /* ---------------- remote control ---------------- */
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -1118,5 +1216,9 @@ class MainActivity : Activity() {
         }
         @JavascriptInterface fun exitApp() = main.post { finish() }
         @JavascriptInterface fun toast(text: String) = main.post { Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show() }
+        /* downloads: save a film / episode for offline viewing */
+        @JavascriptInterface fun startDownload(key: String, url: String, name: String): Boolean = startDownloadImpl(key, url, name)
+        @JavascriptInterface fun downloadStatus(): String = downloadStatusImpl()
+        @JavascriptInterface fun deleteDownload(key: String) = deleteDownloadImpl(key)
     }
 }

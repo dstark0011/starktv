@@ -196,6 +196,7 @@ async function setSection(sec) {
   $('#main').classList.remove('film-play');
   S.allProgs = false;
   if (sec !== 'guide') stopGuideClock();
+  if (sec === 'downloads') { renderDownloads(); return; }   // from local data only – works with no connection
   if (sec === 'fav' || sec === 'recent') {
     $('#catList').innerHTML = ['live', 'movie', 'series'].map(k => `<li data-id="${k}"><span class="n">${{ live: 'TV channels', movie: 'Movies', series: 'Series' }[k]}</span></li>`).join('');
     S.catId = null; renderItems(); return;
@@ -784,16 +785,21 @@ async function openItem(it) {
   if (it.direct) { startItem(it, it.url); d.innerHTML = ''; return; }
   if (it.kind === 'movie') {
     d.innerHTML = '<div class="loading">Loading details…</div>';
-    let info = {};
-    try { info = (await api('get_vod_info', `&vod_id=${it.id}`)).info || {}; } catch {}
+    let info = {}, vod = {};
+    try { vod = await api('get_vod_info', `&vod_id=${it.id}`); info = vod.info || {}; } catch {}
     d.innerHTML = `<div class="vod">${info.movie_image ? `<img src="${esc(info.movie_image)}">` : ''}<div>
       <p>${esc(info.plot || info.description || 'No description.')}</p>
       <div>${[info.releasedate || info.release_date, info.duration, info.genre, info.rating ? '★ ' + info.rating : ''].filter(Boolean).map(esc).join('  |  ')}</div>
       ${info.cast ? `<div style="margin-top:6px">Cast: ${esc(info.cast)}</div>` : ''}
-      <p><button class="primary" id="playMovie">Play film</button></p></div></div>`;
+      <p><button class="primary" id="playMovie">Play film</button>${canDownload() ? '<button class="ghost" id="dlMovie">Download</button>' : ''}</p></div></div>`;
     const w = watchAll('movie')[it.id], from = w && !w.done && w.pos > 60 && w.pos < w.dur - 120 ? w.pos : 0;
     if (from) $('#playMovie').textContent = `▶ Resume from ${hhmmss(from)}`;
     $('#playMovie').onclick = () => playFilm(it, from);
+    if (canDownload()) {
+      const b = $('#dlMovie'), ext = vod.movie_data?.container_extension || it.ext || 'mp4';
+      if (dlStatusMap()[dlKey('movie', it.id)]?.state === 'done') b.textContent = 'Saved ✓';
+      b.onclick = () => { startDownload({ key: dlKey('movie', it.id), kind: 'movie', id: it.id, name: it.name, icon: it.icon || info.movie_image, title: it.name }, streamUrl('movie', it.id, ext)); b.textContent = 'Saving…'; };
+    }
     S.current = { ...it, title: it.name }; $('#npTitle').textContent = it.name; $('#btnFav').disabled = false; updateFavBtn();
     return;
   }
@@ -804,17 +810,113 @@ async function openItem(it) {
   try { data = await api('get_series_info', `&series_id=${it.id}`); } catch (e) { d.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   const eps = data.episodes || {}, seasons = Object.keys(eps).sort((a, b) => a - b), info = data.info || {};
   if (!seasons.length) { d.innerHTML = '<p>No episodes listed for this series.</p>'; return; }
+  const dlOn = canDownload();
   const draw = s => {
     d.querySelectorAll('.season-tabs button').forEach(b => b.classList.toggle('on', b.dataset.s === s));
-    d.querySelector('.eps').innerHTML = eps[s].map((e, i) => `<li data-i="${i}"><b>E${esc(e.episode_num)}</b><span>${esc(e.title)}</span></li>`).join('');
-    d.querySelectorAll('.eps li').forEach(li => li.onclick = () => {
+    const st = dlOn ? dlStatusMap() : {};
+    d.querySelector('.eps').innerHTML = eps[s].map((e, i) => {
+      const dot = dlOn ? (st[dlKey('series', e.id)]?.state === 'done' ? '<i class="dl-dot ok" title="Saved on this device"></i>' : '') : '';
+      const chip = dlOn && PHONE ? `<button class="dl-ep" data-i="${i}" title="Download">Download</button>` : '';
+      return `<li data-i="${i}"><b>E${esc(e.episode_num)}</b><span>${esc(e.title)}</span>${dot}${chip}</li>`;
+    }).join('');
+    d.querySelectorAll('.eps li').forEach(li => li.onclick = ev => {
+      if (ev.target.closest('.dl-ep')) { ev.stopPropagation(); const e = eps[s][li.dataset.i]; startDownloadEp({ id: it.id, name: it.name, icon: it.icon }, s, e); ev.target.textContent = 'Saving…'; return; }
       const e = eps[s][li.dataset.i];
       startItem({ kind: 'series', id: it.id, name: it.name, icon: it.icon, cat: it.cat }, streamUrl('series', e.id, e.container_extension), `${it.name} – S${s} E${e.episode_num}`);
     });
   };
-  d.innerHTML = `${info.plot ? `<p>${esc(info.plot)}</p>` : ''}<div class="season-tabs">${seasons.map(s => `<button class="ghost" data-s="${s}">Season ${s}</button>`).join('')}</div><ul class="eps"></ul>`;
-  d.querySelectorAll('.season-tabs button').forEach(b => b.onclick = () => draw(b.dataset.s));
+  const seasonBtn = dlOn ? `<button class="ghost dl-season">Download season</button>` : '';
+  d.innerHTML = `${info.plot ? `<p>${esc(info.plot)}</p>` : ''}<div class="season-tabs">${seasons.map(s => `<button class="ghost" data-s="${s}">Season ${s}</button>`).join('')}${seasonBtn}</div><ul class="eps"></ul>`;
+  d.querySelectorAll('.season-tabs button[data-s]').forEach(b => b.onclick = () => draw(b.dataset.s));
+  if (dlOn) d.querySelector('.dl-season').onclick = () => {
+    const s = d.querySelector('.season-tabs button.on')?.dataset.s || seasons[0];
+    eps[s].forEach(e => startDownloadEp({ id: it.id, name: it.name, icon: it.icon }, s, e));
+    window.AndroidBridge.toast?.(`Saving season ${s} (${eps[s].length} episodes)…`);
+  };
   draw(seasons[0]);
+}
+
+/* ---------- Downloads: save films / episodes to the phone (or Fire Stick) for offline viewing ----------
+   The native app does the downloading (Android's DownloadManager); here we keep the list, show progress,
+   play a finished file from disk, and delete. TV only – the PC build has no download bridge. */
+const DL = { poll: 0 };
+const canDownload = () => TV && !!window.AndroidBridge?.startDownload;
+const dlKey = (kind, id) => kind + ':' + id;
+const dlMetaKey = () => 'dl:' + (S.profile?.id || '0');
+const dlMeta = () => store.get(dlMetaKey(), []);
+const dlSaveMeta = a => store.set(dlMetaKey(), a);
+function dlStatusMap() { try { const m = {}; JSON.parse(window.AndroidBridge.downloadStatus() || '[]').forEach(x => m[x.key] = x); return m; } catch { return {}; } }
+function startDownload(meta, url) {
+  if (!canDownload()) return;
+  const arr = dlMeta(), i = arr.findIndex(m => m.key === meta.key), rec = { ...meta, url, at: Date.now() };
+  if (i >= 0) arr[i] = { ...arr[i], ...rec }; else arr.push(rec);
+  dlSaveMeta(arr);
+  let ok = false; try { ok = window.AndroidBridge.startDownload(meta.key, url, meta.name); } catch {}
+  window.AndroidBridge.toast?.(ok ? 'Saving ' + meta.name + '…' : 'Couldn’t start the download');
+  if (S.section === 'downloads') renderDownloads(); else dlEnsurePoll();
+}
+function startDownloadEp(show, season, e) {
+  startDownload({ key: dlKey('series', e.id), kind: 'series', id: e.id, show: show.name, showId: show.id,
+    season, ep: e.episode_num, epTitle: e.title || '', icon: show.icon, name: `${show.name} – S${season} E${e.episode_num}`,
+    title: `${show.name} – S${season} E${e.episode_num}${e.title ? ' · ' + e.title : ''}` },
+    streamUrl('series', e.id, e.container_extension));
+}
+function removeDownload(key) {
+  try { window.AndroidBridge.deleteDownload(key); } catch {}
+  dlSaveMeta(dlMeta().filter(m => m.key !== key));
+  if (S.section === 'downloads') renderDownloads();
+}
+function playDownload(m, uri) {
+  const it = { kind: m.kind, id: m.id, name: m.name, icon: m.icon, direct: true };
+  if (m.kind === 'series') { it.show = { id: m.showId, name: m.show }; it.ep = { season: m.season, num: m.ep, title: m.epTitle || '' }; }
+  startItem(it, uri, m.title || m.name);
+}
+function dlEnsurePoll() {
+  if (DL.poll) return;
+  DL.poll = setInterval(() => {
+    const st = dlStatusMap(), active = Object.values(st).some(x => x.state === 'running' || x.state === 'paused');
+    if (S.section === 'downloads') renderDownloads(st);
+    if (!active && S.section !== 'downloads') { clearInterval(DL.poll); DL.poll = 0; }
+  }, 1500);
+}
+function dlBytes(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b > 0 ? Math.max(1, Math.round(b / 1e6)) + ' MB' : ''; }
+function renderDownloads(stMap) {
+  const st = stMap || dlStatusMap();
+  const meta = dlMeta().slice().sort((a, b) => (b.at || 0) - (a.at || 0));
+  $('#catSearch').value = ''; $('#itemSearch').value = '';
+  $('#catList').innerHTML = '<li class="on"><span class="n">Saved on this device</span></li>';
+  $('#itemCount').textContent = meta.length ? `${meta.length} saved` : '';
+  if (!meta.length) {
+    $('#itemList').innerHTML = `<li class="loading">Nothing saved yet. Open a film or a series episode and tap <b>Download</b> to keep it on this device for watching offline.</li>`;
+    return;
+  }
+  const films = meta.filter(m => m.kind === 'movie');
+  const shows = {}; meta.filter(m => m.kind === 'series').forEach(m => { (shows[m.showId || m.show] ||= { name: m.show, items: [] }).items.push(m); });
+  const row = m => {
+    const s = st[m.key] || { state: 'gone', pct: 0 };
+    const label = m.kind === 'series' ? `S${esc(m.season)} E${esc(m.ep)}${m.epTitle ? ' · ' + esc(m.epTitle) : ''}` : esc(m.name);
+    const right = s.state === 'done' ? `<span class="dl-ok">Ready${s.bytes ? ' · ' + dlBytes(s.bytes) : ''}</span>`
+      : (s.state === 'failed' || s.state === 'gone') ? `<span class="dl-bad">Couldn’t finish – tap to retry</span>`
+      : s.state === 'paused' ? `<span class="dl-wait">Waiting…</span>`
+      : `<span class="dl-pc">Downloading ${s.pct || 0}%</span>`;
+    const bar = s.state === 'done' ? '' : `<div class="dl-bar"><div style="width:${s.pct || 0}%"></div></div>`;
+    return `<li class="dl-row" data-key="${esc(m.key)}" data-state="${s.state}"><div class="dl-main"><div class="dl-name">${label}</div>${bar}</div><div class="dl-right">${right}</div><button class="dl-del" title="Remove">✕</button></li>`;
+  };
+  let html = '';
+  if (films.length) html += `<li class="dl-head">Films</li>` + films.map(row).join('');
+  Object.values(shows).forEach(g => { html += `<li class="dl-head">${esc(g.name)}</li>` + g.items.sort((a, b) => (a.season - b.season) || (a.ep - b.ep)).map(row).join(''); });
+  $('#itemList').innerHTML = html;
+  $('#itemList').querySelectorAll('.dl-row').forEach(li => {
+    li.onclick = e => {
+      const key = li.dataset.key;
+      if (e.target.closest('.dl-del')) { removeDownload(key); return; }
+      const m = dlMeta().find(x => x.key === key), s = (stMap || dlStatusMap())[key];
+      if (!m) return;
+      if (li.dataset.state === 'done' && s?.uri) playDownload(m, s.uri);
+      else if (li.dataset.state === 'failed' || li.dataset.state === 'gone') startDownload(m, m.url);
+    };
+  });
+  dlEnsurePoll();
 }
 
 async function loadEpg(it) {
@@ -2210,6 +2312,7 @@ function autoInstall(u) {
   window.AndroidBridge.installUpdate(u.asset.browser_download_url);
 }
 function updShow(u) {
+  if ($('#settings')?.open) $('#settings').close();   // the update box can't show over the Settings dialog, so close it first
   if (S.tvFull) { setTimeout(() => updShow(u), 60000); return; }      // not over full-screen TV
   const box = $('#updPop');
   box.innerHTML = `<div class="np-in"><div class="np-k up">UPDATE AVAILABLE</div><div class="np-t">StarkTV ${esc(u.name)}</div>
@@ -2557,10 +2660,11 @@ async function itemModal(m) {
     <div class="nf-btns">${kind === 'movie'
       ? (canResume ? `<button class="nf-btn play" data-go="resume">▶ Resume from ${hhmmss(w.pos)}</button><button class="nf-btn" data-go="start">↺ Start again</button>` : `<button class="nf-btn play" data-go="start">▶ Play</button>`)
       : (canResume ? `<button class="nf-btn play" data-go="resume">▶ ${w.epDone ? 'Next episode' : 'Resume'} · S${w.ep.season} E${w.ep.num}</button>` : `<button class="nf-btn play" data-go="first">▶ Play S1 E1</button>`)}
+      ${canDownload() ? (kind === 'movie' ? '<button class="nf-btn" data-go="dl">Download</button>' : '<button class="nf-btn" data-go="dlseason">Download season</button>') : ''}
       <button class="nf-btn" data-go="fav">${isFav(m) ? '★ In my list' : '+ My list'}</button><button class="nf-btn" data-go="close">✕</button></div>
     <div class="nf-eps"></div><div class="nf-cast"></div></div></div>`;
   setTimeout(() => box.querySelector('.nf-btn.play')?.focus(), 30);
-  let info = null;
+  let info = null, curSeason = null;
   box.onclick = e => {
     const b = e.target.closest('[data-go], [data-ep], [data-season]');
     if (!b) { if (e.target === box) closeFilmModal(); return; }
@@ -2569,6 +2673,13 @@ async function itemModal(m) {
     const go = b.dataset.go;
     if (go === 'close') closeFilmModal();
     if (go === 'fav') { toggleFav(favData(m)); b.textContent = isFav(m) ? '★ In my list' : '+ My list'; }
+    if (go === 'dl' && kind === 'movie') { startDownload({ key: dlKey('movie', m.id), kind: 'movie', id: m.id, name: cleanTitle(m.name), icon: m.icon, title: cleanTitle(m.name) }, streamUrl('movie', m.id, m.ext || 'mp4')); b.textContent = 'Saving…'; }
+    if (go === 'dlseason' && kind === 'series') {
+      if (!info?.eps) return;
+      const s = curSeason || Object.keys(info.eps).sort((a, c) => a - c)[0];
+      const list = info.eps[s] || []; list.forEach(e => startDownloadEp({ id: m.id, name: cleanTitle(m.name), icon: m.icon }, s, e));
+      window.AndroidBridge.toast?.(`Saving season ${s} (${list.length} episode${list.length === 1 ? '' : 's'})…`); b.textContent = 'Saving…';
+    }
     if (kind === 'movie' && (go === 'start' || go === 'resume')) { closeFilmModal(); playFilm(m, go === 'resume' ? w.pos : 0); }
     if (kind === 'series' && (go === 'first' || go === 'resume')) {
       if (!info?.eps) return;
@@ -2577,6 +2688,7 @@ async function itemModal(m) {
     }
   };
   const drawEps = season => {
+    curSeason = season;
     const list = info?.eps?.[season] || [];
     const seasons = Object.keys(info?.eps || {}).sort((a, b) => a - b);
     box.querySelector('.nf-eps').innerHTML = seasons.length ? `<div class="nf-seasons">${seasons.map(s => `<button class="nf-btn small${s === season ? ' on' : ''}" data-season="${s}">Season ${s}${newsAll()[m.id]?.season === +s ? ' <em class="nf-newtag">NEW</em>' : ''}</button>`).join('')}</div>

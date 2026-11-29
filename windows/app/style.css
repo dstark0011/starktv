@@ -571,3 +571,22 @@ html.phone .nf-modal{z-index:600}
 html.phone .nf-dlg{max-height:100vh;overflow-y:auto;overscroll-behavior:contain}
 html.phone .nf-eplist{max-height:none!important;overflow:visible!important}
 .nf-loading{padding:60px 40px;font-size:20px;color:var(--dim);outline:none}
+
+/* ---------- Downloads (saved for offline) ---------- */
+html:not(.tv) [data-sec="downloads"]{display:none}   /* PC build has no downloads */
+.dl-head{padding:14px 10px 4px;font:700 13px var(--body);color:var(--dim);text-transform:uppercase;letter-spacing:.04em;list-style:none}
+.dl-row{display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;cursor:pointer;list-style:none}
+.dl-row:hover{background:var(--panel)}
+.dl-main{flex:1;min-width:0}
+.dl-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl-bar{margin-top:6px;height:4px;border-radius:2px;background:rgba(255,255,255,.15);overflow:hidden}
+.dl-bar>div{height:100%;background:var(--accent);transition:width .4s}
+.dl-right{font-size:12px;color:var(--dim);white-space:nowrap}
+.dl-ok{color:#2a9d63}.dl-bad{color:#d66}.dl-pc{color:var(--accent)}
+.dl-del{flex:none;width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:var(--dim);font-size:15px;cursor:pointer}
+.dl-del:hover{background:rgba(255,255,255,.12);color:#fff}
+.dl-ep{margin-left:auto;flex:none;border:0;border-radius:6px;padding:5px 10px;background:rgba(255,255,255,.14);color:#fff;font:600 12px var(--body)}
+.dl-ep:active{background:var(--accent);color:#1b1405}
+.dl-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:8px;vertical-align:middle}
+.dl-dot.ok{background:#2a9d63}
+.season-tabs .dl-season{margin-left:auto}
