@@ -542,9 +542,8 @@ function stopBuiltin() {
 const vlcKey = it => (it.kind || 'live') + ':' + (it.parent?.id || it.id);
 if (!TV && !store.get('vlcReset424', false)) { store.set('vlcChannels', []); store.set('vlcReset424', true); }   // 4.24: forget channels moved to VLC too eagerly
 const vlcSet = new Set(store.get('vlcChannels', []));
-function rememberVlc(it) { if (builtinSet.has(vlcKey(it))) return; vlcSet.add(vlcKey(it)); store.set('vlcChannels', [...vlcSet].slice(-500)); }
-const builtinSet = new Set(store.get('builtinChannels', []));   // channels you've sent back to the built-in player: never switch them to VLC on our own
-const autoVlcOk = () => S.settings.engine === 'auto' && window.native?.vlc && S.current?.url && !builtinSet.has(vlcKey(S.current));
+function rememberVlc(it) { vlcSet.add(vlcKey(it)); store.set('vlcChannels', [...vlcSet].slice(-500)); }
+const autoVlcOk = () => S.settings.engine === 'auto' && window.native?.vlc && S.current?.url;   // on 'auto', a channel with no sound (or the built-in can't play) moves to the embedded VLC
 function wantsVlc(it) {
   if (TV) return true;
   if (!window.native?.vlc || S.settings.engine === 'builtin') return false;
@@ -631,7 +630,6 @@ $('#vlcMute').onclick = async () => {
 $('#vlcBuiltin').onclick = () => {                 // try the built-in player again for this channel
   if (!S.current?.url) return;
   vlcSet.delete(vlcKey(S.current)); store.set('vlcChannels', [...vlcSet]);
-  builtinSet.add(vlcKey(S.current)); store.set('builtinChannels', [...builtinSet].slice(-500));
   const c = S.current; stopPlayer(); setTimeout(() => startItem(c, c.url, c.title), 800);
 };
 
@@ -655,7 +653,6 @@ function checkSound(codec, again) {
     soundWarn(`<b>No sound on this channel.</b> Its audio is ${dolby ? 'Dolby Digital (' + esc(codec) + ')' : esc(codec || 'in a format')} the built-in player can’t decode. <button class="ghost" id="swVlc">${embed ? 'Play in VLC for sound' : 'Open in VLC for sound'}</button>`);
     $('#swVlc').onclick = () => {
       if (!embed) return $('#btnExt').click();                          // TV, or no embedded VLC: the external player
-      const k = vlcKey(S.current); builtinSet.delete(k); store.set('builtinChannels', [...builtinSet]);   // unpin from built-in: it can't do this channel's sound
       rememberVlc(S.current);                                           // open straight in VLC next time
       playVlc(S.current.url, 'Switched to VLC for sound on this channel.');
     };
