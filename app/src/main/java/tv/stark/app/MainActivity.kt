@@ -467,14 +467,14 @@ class MainActivity : Activity() {
     }
 
     private fun friendlyCode(code: Int): String = when (code) {
-        469 -> "Your provider refused the stream (469 – all connections on your account are in use). Stop it on other devices, or wait a minute."
+        466, 469 -> "Your provider refused the stream ($code – all connections on your account are in use, or the channel is full). Stop it on other devices, or wait a minute."
         401, 403 -> "Your provider refused the stream ($code). Check your subscription."
         404 -> "This channel isn't available right now (404)."
         else -> "Your provider replied $code."
     }
 
     private fun friendly(e: PlaybackException, code: Int): String = when {
-        code == 469 -> "Your provider refused the stream (469 – all connections on your account are in use). Stop it on other devices, or wait a minute."
+        code == 466 || code == 469 -> "Your provider refused the stream ($code – all connections on your account are in use, or the channel is full). Stop it on other devices, or wait a minute."
         code == 401 || code == 403 -> "Your provider refused the stream ($code). Check your subscription."
         code == 404 -> "This channel isn't available right now (404)."
         code > 0 -> "Your provider replied $code."

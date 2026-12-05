@@ -3,6 +3,14 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.30 — Live TV: don't hammer the provider when it says "full"
+- When a provider refuses a live channel with a "connections in use / channel full" code (466 or 469), StarkTV now
+  waits several seconds before trying again, instead of retrying roughly once a second. Hammering a provider that's
+  already full just keeps it full – backing off gives a connection time to free up, so the picture settles instead
+  of freezing and jumping about.
+- Clearer message for 466 as well as 469, so it's obvious it's a provider limit (something else using the account,
+  or the channel overloaded) rather than StarkTV.
+
 ## 4.29 — PC: reopens itself after updating, and remembers the volume
 - **PC:** after an update, StarkTV now reopens itself properly. A freshly downloaded program can be blocked by
   Windows ("mark of the web"), which stopped the new version starting – so StarkTV closed and never came back. It

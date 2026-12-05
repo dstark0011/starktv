@@ -124,8 +124,13 @@ class TimeshiftRecorder(
             } catch (e: Exception) {
                 if (!running) break
                 failures++
-                log("timeshift: ${e.message} (attempt $failures)")
-                try { Thread.sleep(minOf(800L * failures, 5000L)) } catch (_: InterruptedException) {}
+                // provider "refused" codes (the 46x family, e.g. 469 = all connections in use / channel full): wait
+                // much longer so a connection can free up, instead of hammering the panel every second and keeping it
+                // maxed out (which only makes the limit worse)
+                val refused = Regex("HTTP 46\\d").containsMatchIn(e.message ?: "")
+                val wait = if (refused) minOf(6000L + 2000L * failures, 20000L) else minOf(800L * failures, 5000L)
+                log("timeshift: ${e.message} (attempt $failures)" + if (refused) " – provider refused, waiting ${wait / 1000}s" else "")
+                try { Thread.sleep(wait) } catch (_: InterruptedException) {}
             } finally {
                 try { conn?.disconnect() } catch (_: Exception) {}
             }
