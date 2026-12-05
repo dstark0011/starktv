@@ -3,6 +3,15 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.29 — PC: reopens itself after updating, and remembers the volume
+- **PC:** after an update, StarkTV now reopens itself properly. A freshly downloaded program can be blocked by
+  Windows ("mark of the web"), which stopped the new version starting – so StarkTV closed and never came back. It
+  now clears that before starting the new version, and writes to the log if anything still gets in the way.
+- **PC:** StarkTV remembers the volume you were on and starts there next time – whether you use the built-in player
+  or VLC. Change it anywhere and it's saved.
+- Note: this build still has to be installed by hand once (download the Windows zip, unzip it over your StarkTV
+  folder, run the new StarkTV exe). Updates after this one reopen on their own.
+
 ## 4.28 — Download films and series to watch offline
 - New **Downloads** in the menu (phone and Fire Stick). Open a film and tap **Download**, or open a series and tap
   **Download season**, to save them on the device. Great for watching on the phone with no internet – on a train,

@@ -565,6 +565,7 @@ async function playVlc(url, note) {
   if (TV && r.ok && S.startFull) { S.startFull = false; S.tvHinted = true; window.native.vlc.fullscreen(true); }
   if (TV && r.ok && !S.tvHinted) { S.tvHinted = true; window.AndroidBridge.toast?.(PHONE ? 'Tap the picture for full screen' : 'Press OK again for full screen'); }
   if (!r.ok) { S.engineNow = 'builtin'; vlcUi(false); msg('VLC couldn’t start: ' + r.error, true); return; }
+  if (!TV) { const lv = lastVol(); if (lv != null) [600, 2000].forEach(t => setTimeout(() => { if (S.engineNow === 'vlc') window.native.vlc.cmd('command=volume&val=' + Math.round(lv * 256)); }, t)); }   // PC: start at the volume you left
   if (!TV && (S.settings.subs || 'off') === 'off') [2500, 6000].forEach(t => setTimeout(() => { if (S.engineNow === 'vlc') window.native.vlc.cmd('command=subtitle_track&val=-1'); }, t));
   clearTimeout(vlcWatch);
   vlcWatch = setTimeout(() => { if (S.engineNow === 'vlc' && $('#vlcState').dataset.s !== 'playing' && $('#vlcState').dataset.s !== 'paused') msg('VLC couldn’t open this stream. Try another channel, or wait a moment and try again.', true); }, 20000);
@@ -636,8 +637,13 @@ window.native?.vlc?.onState(s => {
   const lag = s.behind != null && s.delay != null ? ` · ${Math.round(s.behind / 1000)} s behind live${s.behind < s.delay - 700 && s.state === 'playing' ? ' (building to ' + Math.round(s.delay / 1000) + ' s)' : ''}` : '';
   st.textContent = (s.state === 'playing' ? 'Playing in VLC' : s.state === 'paused' ? 'Paused' : 'Connecting…') + lag;
   $('#vlcPause').textContent = s.state === 'paused' ? '▶ Play' : '❚❚ Pause';
-  if (s.volume != null) $('#vlcVol').textContent = Math.round(s.volume / 2.56) + '%';
+  if (s.volume != null) { $('#vlcVol').textContent = Math.round(s.volume / 2.56) + '%'; const nv = Math.min(1, s.volume / 256); if (Math.abs(nv - volSeen) > 0.001) { volSeen = nv; saveVol(nv); } }
 });
+/* PC: remember the volume between sessions, and start at it next time (VLC or the built-in player) */
+const lastVol = () => { const v = store.get('lastVol', null); return v == null ? null : Math.max(0, Math.min(1, +v)); };
+const saveVol = v => { if (!TV) store.set('lastVol', Math.max(0, Math.min(1, +v || 0))); };
+let volSeen = -1;
+video.addEventListener('volumechange', () => saveVol(video.muted ? 0 : video.volume));
 let vlcLastVol = 256;
 $('#vlcPause').onclick = () => window.native.vlc.cmd('command=pl_pause');
 $('#vlcDown').onclick = () => window.native.vlc.cmd('command=volume&val=-26');
@@ -694,6 +700,7 @@ function play(url, isLive, fallback, attempt = 0, busy = 0) {
     return;
   }
   stopPlayer(proxied); soundWarn(''); msg(busy ? `Provider busy – waiting for the last channel to disconnect (${busy})…` : attempt ? `Stream dropped – reconnecting (${attempt})…` : 'Connecting…');
+  if (!TV) { const lv = lastVol(); if (lv != null) { video.muted = lv === 0; video.volume = lv; } }   // PC: start at the volume you left
   const id = playId, cfg = BUF[S.settings.buffer] || BUF.smooth;
   const kind = /\.m3u8(\?|$)/i.test(url) ? 'hls' : /\.(ts)(\?|$)/i.test(url) || (isLive && !/\.(mp4|mkv|avi|mov|webm)(\?|$)/i.test(url)) ? 'ts' : 'file';
   let started = 0, rebuf = isLive && cfg.start > 0, stuck = 0, lastT = -1;

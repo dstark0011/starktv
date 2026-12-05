@@ -9,7 +9,15 @@ function Write-Note([string]$Text) {
   try { Add-Content -LiteralPath $LogFile -Value ((Get-Date).ToUniversalTime().ToString('o') + ' update: ' + $Text) } catch {}
 }
 function Start-App([string]$ExePath) {
-  if ($ExePath -and (Test-Path -LiteralPath $ExePath)) { Start-Process -FilePath $ExePath -WorkingDirectory $Dest }
+  if (-not ($ExePath -and (Test-Path -LiteralPath $ExePath))) { Write-Note ('cannot start, missing: ' + $ExePath); return }
+  # a freshly downloaded program can be blocked by Windows (mark-of-the-web), which stops it launching – clear it
+  try { Get-ChildItem -LiteralPath $Dest -Recurse -Include *.exe,*.dll -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue } catch {}
+  try { Start-Process -FilePath $ExePath -WorkingDirectory $Dest; Write-Note ('started ' + (Split-Path -Leaf $ExePath)) }
+  catch {
+    Write-Note ('start failed: ' + $_.Exception.Message); Start-Sleep -Milliseconds 800
+    try { Start-Process -FilePath $ExePath -WorkingDirectory $Dest; Write-Note 'started on retry' }
+    catch { Write-Note ('start failed again: ' + $_.Exception.Message) }
+  }
 }
 
 if (-not $Src -or -not $Dest -or -not $NewExe -or -not (Test-Path -LiteralPath (Join-Path $Src $NewExe))) { Write-Note 'nothing to install'; exit 1 }
