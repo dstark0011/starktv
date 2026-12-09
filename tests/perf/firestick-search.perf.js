@@ -32,7 +32,7 @@ const ROOT = require('path').resolve(__dirname, '../..'); const OUT = ROOT + '/t
   await p.keyboard.press('Enter'); await p.waitForTimeout(800);
   await p.focus('#itemSearch');
   const t0 = Date.now();
-  for (const ch of 'liverpool') { await p.keyboard.type(ch); await p.waitForTimeout(250); }
+  for (const ch of (process.env.Q || 'liverpool')) { await p.keyboard.type(ch); await p.waitForTimeout(250); }
   await p.waitForTimeout(8000);
   const { profile } = await cdp.send('Profiler.stop');
   const byId = new Map(profile.nodes.map(n => [n.id, n])); for (const n of profile.nodes) for (const c of n.children || []) byId.get(c).parent = n;

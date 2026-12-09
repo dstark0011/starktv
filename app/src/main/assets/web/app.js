@@ -1187,14 +1187,21 @@ function guideScan(q) {
   const tok = ++scanTok, job = { key }; scanBusy = job;
   (async () => {
     const now = Date.now() / 1000, out = [], list = xmltv;
+    // also pair each match with a channel here, in the background, so drawing the results stays quick
+    const byEpg = epgIndex(), cands = [], seen = new Set();
     let t0 = performance.now();
     for (let i = 0; i < list.length; i++) {
       if ((i & 1023) === 0 && performance.now() - t0 > 12) { await new Promise(r => setTimeout(r, 0)); if (tok !== scanTok) return; t0 = performance.now(); }
       const p = list[i];
       if (p.en <= now) continue;
       if (p._t === undefined) { p._t = nrm(p.title); p._r = nrm((p.cat || '') + ' ' + p.desc); }
-      const sc = sq.score(p._t, p._r); if (sc) out.push([p, sc]);
+      const sc = sq.score(p._t, p._r); if (!sc) continue;
+      out.push([p, sc]);
+      const chs = byEpg.get(p.epg); if (!chs) continue;
+      const k = p.epg + ':' + p.st; if (seen.has(k)) continue; seen.add(k);   // one row per programme, even if several streams carry it
+      cands.push([p, sc + (isLiveP(p) ? 0.5 : 0), chs]);
     }
+    out.cands = cands;
     if (scanCache.size > 30) scanCache.clear();
     scanCache.set(key, out);
     if (scanBusy === job) scanBusy = false;
@@ -1215,7 +1222,29 @@ function epgIndex() {
   epgIdx = m; epgIdxKey = key; return m;
 }
 const chNorm = ch => ch._nm ?? (ch._nm = norm(ch.name));
+// the same search is drawn several times (scan finished, match cards ready, a star added…): reuse the answer
+const progCache = new Map();
+const isLiveP = p => p._lv ?? (p._lv = isLiveProg(p));
 function progMatches(q) {
+  const ck = xmltv && xmltvFor === S.profile.id && !(scanBusy) ? scanKey(q) + '|' + !!S.settings.hideAdult + '|' + S.profile.id : '';
+  if (ck && progCache.has(ck)) return progCache.get(ck);
+  const r = progMatchesRun(q);
+  if (ck && scanCache.has(scanKey(q))) { if (progCache.size > 30) progCache.clear(); progCache.set(ck, r); }
+  return r;
+}
+// the n entries with the earliest start, in order – without sorting a list that may hold 100,000+ matches
+function earliest(arr, n) {
+  if (arr.length <= n * 4) return arr.slice().sort((a, b) => a[0].st - b[0].st).slice(0, n);
+  const keep = [];                                  // sorted, at most n long
+  for (const c of arr) {
+    const st = c[0].st;
+    if (keep.length >= n && st >= keep[keep.length - 1][0].st) continue;
+    let lo = 0, hi = keep.length; while (lo < hi) { const m = (lo + hi) >> 1; if (keep[m][0].st <= st) lo = m + 1; else hi = m; }
+    keep.splice(lo, 0, c); if (keep.length > n) keep.pop();
+  }
+  return keep;
+}
+function progMatchesRun(q) {
   if (!(xmltv && xmltvFor === S.profile.id) && !(xmltvState === 'failed' && xmltvFor === S.profile.id)) {
     const want = q;
     loadXmltv().then(() => { if ($('#itemSearch').value.toLowerCase() === want) renderItems(); });
@@ -1233,13 +1262,16 @@ function progMatches(q) {
   const score = p => { if (p._t === undefined) { p._t = nrm(p.title); p._r = nrm((p.cat || '') + ' ' + p.desc); }
     const s = sq.score(p._t, p._r); return s ? s + (isLiveProg(p) ? 0.5 : 0) : 0; };
   if (xmltv && xmltvFor === S.profile.id) {
-    const byEpg = epgIndex();
-    for (const [p, s0] of guideScan(q)) {
-      const s = s0 + (isLiveProg(p) ? 0.5 : 0);
-      const chs = byEpg.get(p.epg); if (!chs) continue;
-      const k = p.epg + ':' + p.st; if (seen.has(k)) continue; seen.add(k);   // one row per programme, even if several streams carry it
-      hits.push({ ...p, ch: chs[0], alts: chs.length - 1, score: s });
+    // a common word ("golf", "news") can match tens of thousands of programmes: rank light [programme, score]
+    // pairs, and only build full rows for the 200 that are shown (a Fire Stick froze for seconds otherwise)
+    // best score first; within a score, earliest start first (which also puts "on now" before "later")
+    const found = guideScan(q), buckets = new Map();
+    for (const c of found.cands || []) { let b = buckets.get(c[1]); if (!b) buckets.set(c[1], b = []); b.push(c); }
+    for (const sc of [...buckets.keys()].sort((a, b) => b - a)) {
+      for (const [p, s, chs] of earliest(buckets.get(sc), 200 - hits.length)) hits.push({ ...p, ch: chs[0], alts: chs.length - 1, score: s });
+      if (hits.length >= 200) break;
     }
+    return hits;
   } else {                                        // fallback: whatever the guide has already fetched
     const byId = new Map(S.items.live.map(i => [i.id, i]));
     for (const [id, c] of epgCache) { const ch = byId.get(id); if (!ch || !ok(ch)) continue; for (const p of c.list) if (p.en > now) { const s = score(p); if (s) add(p, ch, s); } }

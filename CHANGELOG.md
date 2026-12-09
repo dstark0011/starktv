@@ -3,6 +3,13 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.31 — Search no longer freezes the Fire Stick
+- Searching for a common word (a sport, "news", a channel name) could freeze the Fire Stick for a second or two,
+  sometimes more than once while you typed, because StarkTV sorted every matching programme in the guide (tens of
+  thousands) in one go.
+- The matching is now done bit by bit in the background, and only the 200 programmes shown are put in order. On a
+  slowed-down test copy of the Fire Stick, the worst pause dropped from about 1.7 seconds to under 0.3.
+
 ## 4.30 — Live TV: don't hammer the provider when it says "full"
 - When a provider refuses a live channel with a "connections in use / channel full" code (466 or 469), StarkTV now
   waits several seconds before trying again, instead of retrying roughly once a second. Hammering a provider that's
