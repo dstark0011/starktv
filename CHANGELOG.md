@@ -3,6 +3,14 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.32 — Steadier connection light, and no mini-player over the picture
+- The "Internet struggling" light was too quick to moan: it warned whenever the incoming speed was merely close to
+  what a channel needs, even though the live buffer was soaking it up and the picture never actually stopped to
+  buffer. It now only flags a problem when the picture really does stall, so the light matches what you're seeing.
+- Removed the "Mini player" button that sat on top of the picture on phones – it covered broadcast graphics like the
+  cricket score. Picture-in-picture still happens when you press Home, and the full-screen controls still have a
+  mini-player button if you want it.
+
 ## 4.31 — Search no longer freezes the Fire Stick
 - Searching for a common word (a sport, "news", a channel name) could freeze the Fire Stick for a second or two,
   sometimes more than once while you typed, because StarkTV sorted every matching programme in the guide (tens of

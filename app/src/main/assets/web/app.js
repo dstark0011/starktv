@@ -2007,13 +2007,9 @@ if (TV) {
       lastTap = now;
       tapTimer = setTimeout(() => { if (OSD.on) osdHide(); else osdShow(); }, 300);   // single tap = banner on/off
     }, { passive: true });
-    $('#playerWrap').addEventListener('click', e => { if (e.target.closest('#pipBtn')) return; if (S.engineNow === 'vlc' && !S.tvFull) window.native.vlc.fullscreen(true); });   // tap the picture = full screen
-    // picture in picture: a button on the small picture (and Home does it automatically while something plays)
-    if (canPip()) {
-      $('#playerWrap').insertAdjacentHTML('beforeend', `<button id="pipBtn" class="pip-btn" title="Picture in picture" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><rect x="12" y="11.5" width="7" height="5.5" rx="1" fill="currentColor" stroke="none"/></svg><span>Mini player</span></button>`);
-      $('#pipBtn').addEventListener('click', e => { e.stopPropagation(); window.AndroidBridge.enterPip(); });
-      setInterval(() => { $('#pipBtn').hidden = !(S.engineNow === 'vlc' && S.current && !S.tvFull); }, 1000);
-    }
+    $('#playerWrap').addEventListener('click', e => { if (S.engineNow === 'vlc' && !S.tvFull) window.native.vlc.fullscreen(true); });   // tap the picture = full screen
+    // No "Mini player" button over the small picture – it sat on top of broadcast score/ticker graphics. Picture in
+    // picture still happens automatically on Home, and the full-screen controls still have a mini-player button.
     $('#osd').addEventListener('click', e => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       const B = window.AndroidBridge;
@@ -2086,9 +2082,11 @@ if (TV) {
   const NET = { lvl: null, n: null, bad: 0, poll: 0, cd: null, dismissed: new Map(), slowToldAt: 0 };
   function netLevel(n) {
     if (!n) return null;
+    // only call it a problem when the picture actually suffers – a stall now (bad), or a stall in the last few
+    // minutes (struggling). Don't warn just because the incoming bitrate is close to what the channel needs: the
+    // live-delay buffer soaks that up and nothing buffers on screen, so the old warning cried wolf.
     if (n.stalls1 >= 1 || (n.factor != null && n.factor < 0.9)) return 'bad';
-    if (n.stalls10 >= 1 || (n.factor != null && n.factor < 0.98)) return 'mid';
-    if (n.factor == null && n.down && n.need && n.down < n.need * 1.1) return 'mid';
+    if (n.stalls10 >= 1) return 'mid';
     return 'good';
   }
   const NET_TXT = { good: 'Internet good', mid: 'Internet struggling', bad: 'Internet too slow' };
