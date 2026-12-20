@@ -552,12 +552,25 @@ class MainActivity : Activity() {
         if (hasFocus && fullscreen) systemBars(true)       // keep them hidden after the keyboard, a dialog, a notification…
     }
 
-    private fun setFull(on: Boolean) {
+    // phone: full screen that came from turning the phone sideways (turning it upright again leaves it)
+    private var fullByTurn = false
+
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        if (tvDevice || currentUrl == null || inPip || (Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode)) return
+        val land = c.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (land && !fullscreen) setFull(true, byTurn = true)                 // sideways while watching: full widescreen
+        else if (!land && fullscreen && fullByTurn) setFull(false)            // upright again: back to the guide
+    }
+
+    private fun setFull(on: Boolean, byTurn: Boolean = false) {
         val wasFull = fullscreen
         fullscreen = on
+        fullByTurn = on && byTurn
         systemBars(on)
-        // phones: full-screen video turns sideways; back to however you hold the phone afterwards
-        if (!tvDevice) requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else phoneOrient
+        // phones: full-screen video turns sideways (but if you turned the phone yourself, keep following it);
+        // back to however you hold the phone afterwards
+        if (!tvDevice) requestedOrientation = if (on && !byTurn) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else phoneOrient
         layoutPlayer()
         // live, and everything on phones: the page draws the controls (touch) over the video underneath
         val liveFull = on && currentUrl != null && (isLive || !tvDevice)

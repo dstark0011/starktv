@@ -3,6 +3,10 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.33 — Phone: turn it sideways for full screen
+- On the phone, turning it sideways while something is playing now goes straight to full widescreen. Turn it upright
+  again to go back to the guide. (It follows your phone's rotation lock.)
+
 ## 4.32 — Steadier connection light, and no mini-player over the picture
 - The "Internet struggling" light was too quick to moan: it warned whenever the incoming speed was merely close to
   what a channel needs, even though the live buffer was soaking it up and the picture never actually stopped to
