@@ -3,6 +3,14 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.34 — Downloads wait while you're watching
+- Downloads now pause while you're watching live TV or a film, and pick up again the moment you stop. They'd been
+  sharing your provider's limited connections with live TV, which is what caused the "all connections in use" (466)
+  errors and the freezing/jumping whenever a download was running in the background.
+- Downloads are resumable now: if one is interrupted – by watching, or by closing StarkTV – it carries on from where
+  it got to next time, instead of starting over. They run one at a time.
+- In Downloads, an item shows "Waiting…" while it's paused and the percentage while it's going.
+
 ## 4.33 — Phone: turn it sideways for full screen
 - On the phone, turning it sideways while something is playing now goes straight to full widescreen. Turn it upright
   again to go back to the guide. (It follows your phone's rotation lock.)

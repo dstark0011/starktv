@@ -63,7 +63,6 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.PlayerView
 import org.json.JSONArray
 import org.json.JSONObject
-import android.app.DownloadManager
 import android.os.Environment
 import java.io.File
 
@@ -91,7 +90,7 @@ class MainActivity : Activity() {
     private var fullscreen = false
     private var tvDevice = true                 // false on phones / tablets
     private var wantVisible = false
-    private var currentUrl: String? = null
+    @Volatile private var currentUrl: String? = null   // @Volatile: the downloader thread reads it to pause while playing
     private var retries = 0
     private var bounds: JSONObject? = null
     private var lastBack = 0L
@@ -214,6 +213,7 @@ class MainActivity : Activity() {
         web.requestFocus()
         web.loadUrl("file:///android_asset/web/index.html" + if (tvDevice) "" else "?phone=1")
         main.postDelayed(progressTick, 2000)
+        dlStartWorker()                                 // resume any downloads left unfinished last time
     }
 
     /* ---------------- player ---------------- */
@@ -653,97 +653,152 @@ class MainActivity : Activity() {
     }
 
     /* ---------------- downloads (films & episodes saved for offline viewing) ----------------
-       Android's DownloadManager does the work: it downloads in the background with its own notification,
-       retries, and keeps going if StarkTV is closed. We keep a small index (key -> download id + file) and
-       the page polls downloadStatus() for progress. A finished file plays through the normal player, from disk. */
+       StarkTV's own downloader: one file at a time, resumable (HTTP Range to a .part file), and it ONLY runs while
+       nothing is playing – so a download never competes with live TV for the provider's limited connections (the
+       cause of the 466 "all connections in use" / freezing). The page polls downloadStatus() for progress; a
+       finished file plays through the normal player, straight from disk. */
     private val dlIndexFile by lazy { File(filesDir, "downloads.json") }
-    private val dlManager by lazy { getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
-    private fun dlIndex(): JSONObject =
+    @Synchronized private fun dlIndex(): JSONObject =
         try { if (dlIndexFile.exists()) JSONObject(dlIndexFile.readText()) else JSONObject() } catch (_: Exception) { JSONObject() }
-    private fun dlSaveIndex(o: JSONObject) { try { dlIndexFile.writeText(o.toString()) } catch (_: Exception) {} }
+    @Synchronized private fun dlSaveIndex(o: JSONObject) { try { dlIndexFile.writeText(o.toString()) } catch (_: Exception) {} }
+    private fun dlDir(): File = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: File(filesDir, "downloads").also { it.mkdirs() }
+
+    private val dlLock = Any()
+    @Volatile private var dlThread: Thread? = null
+    @Volatile private var dlActiveKey: String? = null
+    @Volatile private var dlActiveDone = 0L
+    @Volatile private var dlActiveTotal = 0L
+    private val dlFailed = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val dlCancel = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    // downloads run only while nothing is playing, so they never fight live TV for a connection
+    private fun dlMayRun(): Boolean = currentUrl == null
+
+    private fun dlStartWorker() {
+        synchronized(dlLock) {
+            if (dlThread?.isAlive == true) return
+            dlThread = Thread {
+                while (true) {
+                    val job = synchronized(dlLock) { dlNextJob() } ?: break
+                    dlRun(job.first, job.second, job.third)
+                }
+                synchronized(dlLock) { if (dlThread === Thread.currentThread()) dlThread = null }
+            }.also { it.name = "starktv-dl"; it.isDaemon = true; it.start() }
+        }
+    }
+
+    // the next unfinished item that hasn't failed or been cancelled: (key, url, file)
+    private fun dlNextJob(): Triple<String, String, String>? {
+        val idx = dlIndex()
+        for (key in idx.keys()) {
+            if (dlFailed.contains(key) || dlCancel.contains(key)) continue
+            val e = idx.getJSONObject(key); val file = e.optString("file")
+            if (file.isNotEmpty() && !File(file).exists()) return Triple(key, e.optString("url"), file)
+        }
+        return null
+    }
+
+    private fun dlRun(key: String, url: String, file: String) {
+        val part = File("$file.part")
+        var fails = 0
+        dlActiveKey = key; dlActiveDone = if (part.exists()) part.length() else 0L; dlActiveTotal = 0L
+        try {
+            while (!File(file).exists() && !dlCancel.contains(key) && !dlFailed.contains(key)) {
+                while (!dlMayRun()) { if (dlCancel.contains(key)) return; Thread.sleep(1000) }   // hold while something plays
+                try {
+                    val have = if (part.exists()) part.length() else 0L
+                    val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                    c.setRequestProperty("User-Agent", UA)
+                    if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
+                    c.connectTimeout = 20000; c.readTimeout = 30000
+                    val code = c.responseCode
+                    if (code == 416) { c.disconnect(); if (part.exists()) part.renameTo(File(file)); break }   // we already have it all
+                    if (code != 200 && code != 206) { c.disconnect(); throw java.io.IOException("HTTP $code") }
+                    val append = code == 206 && have > 0                                       // 200 = server ignored Range → start over
+                    val cl = c.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+                    dlActiveTotal = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                        ?: if (append) (if (cl > 0) have + cl else 0L) else cl
+                    dlPutTotal(key, dlActiveTotal)
+                    if (!append && part.exists()) part.delete()
+                    var done = if (append) have else 0L; dlActiveDone = done
+                    var paused = false
+                    java.io.FileOutputStream(part, append).use { out ->
+                        c.inputStream.use { inp ->
+                            val buf = ByteArray(128 * 1024)
+                            while (true) {
+                                if (dlCancel.contains(key)) { c.disconnect(); return }
+                                if (!dlMayRun()) { paused = true; break }                      // playback started: keep .part, resume later
+                                val n = inp.read(buf); if (n < 0) break
+                                out.write(buf, 0, n); done += n; dlActiveDone = done
+                            }
+                        }
+                    }
+                    c.disconnect()
+                    fails = 0
+                    if (!paused && (dlActiveTotal <= 0L || part.length() >= dlActiveTotal)) { part.renameTo(File(file)); break }
+                } catch (e: Exception) {
+                    log("download $key: ${e.message}")
+                    if (++fails >= 4) { dlFailed.add(key); break }
+                    try { Thread.sleep(minOf(2000L * fails, 10000L)) } catch (_: InterruptedException) {}
+                }
+            }
+        } catch (_: InterruptedException) {
+        } finally {
+            if (dlCancel.contains(key)) { part.delete(); dlCancel.remove(key) }
+            if (dlActiveKey == key) dlActiveKey = null
+        }
+    }
+
+    @Synchronized private fun dlPutTotal(key: String, total: Long) {
+        if (total <= 0L) return
+        val idx = dlIndex(); if (!idx.has(key)) return
+        val e = idx.getJSONObject(key); if (e.optLong("total", 0L) == total) return
+        e.put("total", total); dlSaveIndex(idx)
+    }
 
     private fun startDownloadImpl(key: String, url: String, name: String): Boolean {
         return try {
             val idx = dlIndex()
-            if (idx.has(key)) {
-                val e = idx.getJSONObject(key)
-                val existing = File(e.optString("file"))
-                if (existing.exists() || dlQueryState(e.optLong("dmId", -1)) == "running") return true
-                try { dlManager.remove(e.optLong("dmId", -1)) } catch (_: Exception) {}
-                idx.remove(key)
-            }
             val ext = Regex("\\.([A-Za-z0-9]{2,4})(\\?|$)").find(url)?.groupValues?.get(1)?.lowercase() ?: "mp4"
-            val dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: File(filesDir, "downloads").also { it.mkdirs() }
-            val dest = File(dir, key.replace(Regex("[^A-Za-z0-9]"), "_") + "." + ext)
-            if (dest.exists()) dest.delete()
-            val req = DownloadManager.Request(android.net.Uri.parse(url))
-                .addRequestHeader("User-Agent", UA)
-                .setTitle(name)
-                .setDescription("StarkTV")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationUri(android.net.Uri.fromFile(dest))
-                .setAllowedOverRoaming(false)
-            val dmId = dlManager.enqueue(req)
-            idx.put(key, JSONObject().put("dmId", dmId).put("name", name)
-                .put("file", dest.absolutePath).put("uri", android.net.Uri.fromFile(dest).toString()))
-            dlSaveIndex(idx)
+            val dest = File(dlDir(), key.replace(Regex("[^A-Za-z0-9]"), "_") + "." + ext)
+            if (!idx.has(key) || idx.getJSONObject(key).optString("url") != url) {
+                idx.put(key, JSONObject().put("url", url).put("name", name)
+                    .put("file", dest.absolutePath).put("uri", android.net.Uri.fromFile(dest).toString()))
+                dlSaveIndex(idx)
+            }
+            dlFailed.remove(key); dlCancel.remove(key)
+            dlStartWorker()
             true
         } catch (e: Exception) { log("download start: ${e.message}"); false }
     }
 
-    private fun dlQueryState(dmId: Long): String {
-        if (dmId < 0) return "gone"
-        return try {
-            val c = dlManager.query(DownloadManager.Query().setFilterById(dmId))
-            if (c == null) "gone" else c.use {
-                if (!it.moveToFirst()) "gone"
-                else when (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
-                    DownloadManager.STATUS_SUCCESSFUL -> "done"
-                    DownloadManager.STATUS_FAILED -> "failed"
-                    DownloadManager.STATUS_PAUSED -> "paused"
-                    else -> "running"
-                }
-            }
-        } catch (_: Exception) { "failed" }
-    }
-
     private fun downloadStatusImpl(): String {
-        val idx = dlIndex()
-        val arr = JSONArray()
+        val idx = dlIndex(); val arr = JSONArray()
         for (key in idx.keys()) {
             val e = idx.getJSONObject(key)
-            val dmId = e.optLong("dmId", -1)
-            var state = "gone"; var done = 0L; var total = 0L
-            try {
-                val c = dlManager.query(DownloadManager.Query().setFilterById(dmId))
-                if (c != null) c.use {
-                    if (it.moveToFirst()) {
-                        done = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                        total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                        state = when (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
-                            DownloadManager.STATUS_SUCCESSFUL -> "done"
-                            DownloadManager.STATUS_FAILED -> "failed"
-                            DownloadManager.STATUS_PAUSED -> "paused"
-                            else -> "running"
-                        }
-                    }
-                }
-            } catch (_: Exception) { state = "failed" }
-            if (state == "done" && !File(e.optString("file")).exists()) state = "gone"
-            val pct = if (total > 0) (done * 100 / total).toInt() else 0
+            val file = File(e.optString("file")); val part = File("${e.optString("file")}.part")
+            val active = key == dlActiveKey
+            val total = if (active && dlActiveTotal > 0L) dlActiveTotal else e.optLong("total", 0L)
+            val done = when { active -> dlActiveDone; part.exists() -> part.length(); file.exists() -> file.length(); else -> 0L }
+            val state = when {
+                file.exists() -> "done"
+                dlFailed.contains(key) -> "failed"
+                active && dlMayRun() -> "running"
+                else -> "paused"                                   // queued, or held because something is playing
+            }
+            val pct = if (total > 0L) (done * 100L / total).toInt().coerceIn(0, 100) else 0
             arr.put(JSONObject().put("key", key).put("name", e.optString("name"))
-                .put("state", state).put("pct", pct).put("bytes", done).put("total", total)
-                .put("uri", e.optString("uri")))
+                .put("state", state).put("pct", pct).put("bytes", done).put("total", total).put("uri", e.optString("uri")))
         }
         return arr.toString()
     }
 
     private fun deleteDownloadImpl(key: String) {
-        val idx = dlIndex()
-        if (!idx.has(key)) return
+        val idx = dlIndex(); if (!idx.has(key)) return
         val e = idx.getJSONObject(key)
-        try { dlManager.remove(e.optLong("dmId", -1)) } catch (_: Exception) {}
+        dlCancel.add(key); dlFailed.remove(key)                    // tell the worker to drop it if it's active
         try { File(e.optString("file")).delete() } catch (_: Exception) {}
+        try { File("${e.optString("file")}.part").delete() } catch (_: Exception) {}
         idx.remove(key); dlSaveIndex(idx)
     }
 
