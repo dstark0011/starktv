@@ -3,6 +3,14 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.35 — PC: in-app updates really install
+- **PC:** pressing **Update** downloaded the new version but then didn't put it in place, so StarkTV opened again on the
+  old version. The installer that swaps the files could be closed along with StarkTV before it started. It is now
+  started separately by Windows, so it carries on after StarkTV closes.
+- It always installs into the folder the running StarkTV was opened from, and the log says which folder.
+- If an update ever fails to install, StarkTV now tells you when it next opens, and which folder to unzip the new
+  version into, instead of quietly staying on the old one.
+
 ## 4.34 — Downloads wait while you're watching
 - Downloads now pause while you're watching live TV or a film, and pick up again the moment you stop. They'd been
   sharing your provider's limited connections with live TV, which is what caused the "all connections in use" (466)

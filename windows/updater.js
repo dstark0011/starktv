@@ -81,8 +81,41 @@ function canWrite(dir) {
   try { const f = path.join(dir, '.starktv-write-test'); fs.writeFileSync(f, ''); fs.unlinkSync(f); return true; } catch { return false; }
 }
 
+// Start the install helper so that it outlives StarkTV. Windows' process manager (WMI) starts it outside StarkTV's
+// own process group, so closing StarkTV can't take the helper down with it. Returns the helper's process id, or 0.
+async function launchHelper(cmdLine, log) {
+  const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+    '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:STARKTV_CMD}; "RESULT $($r.ReturnValue) $($r.ProcessId)"'],
+    { STARKTV_CMD: cmdLine });
+  const m = /RESULT (\d+) (\d+)/.exec(r.out);
+  if (m && m[1] === '0' && +m[2] > 0) return +m[2];
+  log('update: Windows wouldn’t start the installer that way (' + r.out + ') – trying the other way');
+  try {
+    const p = spawn('cmd.exe', ['/d', '/s', '/c', 'start "" /min ' + cmdLine], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+    p.unref(); return p.pid || 0;
+  } catch (e) { log('update: ' + e.message); return 0; }
+}
+const q = s => '"' + String(s).replace(/"/g, '') + '"';
+const verOf = exe => (/v?(\d+\.\d+)/.exec(exe) || [])[1] || '';
+const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); return x[0] - y[0] || x[1] - y[1]; };
+
+// after an update: check the new version is the one running, from the same folder, and say so if not
+function checkLastUpdate(app, log) {
+  const f = path.join(app.getPath('userData'), 'update-pending.json');
+  let p; try { p = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return; }
+  try { fs.unlinkSync(f); } catch {}
+  if (!p || Date.now() - (p.at || 0) > 24 * 3600e3) return;
+  const have = verOf(app.getVersion()), here = path.dirname(process.execPath);
+  if (have && p.want && newer(have, p.want) >= 0) { log(`update: now running ${have} from ${here}`); return; }
+  log(`update: still on ${have} – the update to ${p.want} didn't install into ${p.dest}`);
+  const msg = `The update to StarkTV ${p.want} didn't install, so this is still ${have}.\n\n` +
+    `StarkTV is in:\n${p.dest}\n\nClose StarkTV, then unzip StarkTV-Windows.zip from GitHub over that folder.`;
+  app.whenReady().then(() => setTimeout(() => { try { require('electron').dialog.showMessageBox({ type: 'warning', title: 'StarkTV update', message: msg }); } catch {} }, 3000));
+}
+
 function setup({ app, ipcMain, net, log }) {
   let busy = false;
+  try { checkLastUpdate(app, log); } catch {}
   // tidy up what the last update left in the temp folder
   setTimeout(() => { if (!busy) fs.rm(workDir(), { recursive: true, force: true }, () => {}); }, 60000);
   ipcMain.handle('self-update', async (e, url) => {
@@ -95,12 +128,18 @@ function setup({ app, ipcMain, net, log }) {
     try {
       log('update: downloading ' + url);
       const neu = await fetchAndUnpack({ net, url, dir, tell });
-      const script = path.join(__dirname, 'update.ps1');   // run from StarkTV's own folder, like vlchost.ps1 (PowerShell reads it all before the copy starts)
-      log(`update: unpacked ${neu.exe} – closing to install`);
+      // the helper runs from the temp folder, not from inside the folder it is about to overwrite
+      const script = path.join(dir, 'update.ps1');
+      fs.copyFileSync(path.join(__dirname, 'update.ps1'), script);
+      const cmdLine = ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+        '-File', q(script), '-Src', q(neu.dir), '-Dest', q(dest), '-NewExe', q(neu.exe), '-OldExe', q(exe),
+        '-LogFile', q(path.join(app.getPath('userData'), 'starktv-log.txt'))].join(' ');
+      log(`update: unpacked ${neu.exe} – installing into ${dest} (the folder this StarkTV runs from)`);
+      const pid = await launchHelper(cmdLine, log);
+      if (!pid) throw new Error('Windows wouldn’t start the installer. The new version is unpacked in ' + neu.dir + ' – close StarkTV and copy it over ' + dest + '.');
+      log('update: installer started (pid ' + pid + ') – closing StarkTV');
+      try { fs.writeFileSync(path.join(app.getPath('userData'), 'update-pending.json'), JSON.stringify({ want: verOf(neu.exe), dest, at: Date.now() })); } catch {}
       tell('Installing – StarkTV will close and open again in a moment…', 100);
-      spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
-        '-Src', neu.dir, '-Dest', dest, '-NewExe', neu.exe, '-OldExe', exe,
-        '-LogFile', path.join(app.getPath('userData'), 'starktv-log.txt')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       setTimeout(() => app.quit(), 1200);
       return { ok: true };
     } catch (err) {
@@ -111,4 +150,4 @@ function setup({ app, ipcMain, net, log }) {
   });
 }
 
-module.exports = { setup, okUrl, fetchAndUnpack, findNew, download };
+module.exports = { setup, okUrl, fetchAndUnpack, findNew, download, verOf, newer };

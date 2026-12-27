@@ -20,6 +20,7 @@ function Start-App([string]$ExePath) {
   }
 }
 
+Write-Note ('installer started (pid ' + $PID + '): ' + $NewExe + ' into ' + $Dest)
 if (-not $Src -or -not $Dest -or -not $NewExe -or -not (Test-Path -LiteralPath (Join-Path $Src $NewExe))) { Write-Note 'nothing to install'; exit 1 }
 $folder = $Dest.TrimEnd('\') + '\'
 $target = Join-Path $Dest $NewExe
