@@ -3,6 +3,12 @@
 Fire TV builds are numbered `version.build` (e.g. 2.9.14 = version 2.9, GitHub build 14).
 The PC app (Windows) shares the same interface code; PC-only changes are marked **PC**.
 
+## 4.36 — PC: picture no longer goes black when you resize
+- **PC:** resizing the StarkTV window (or dragging the player's size bar) could turn the VLC picture black while the
+  sound kept playing. StarkTV was moving VLC's picture window on every tiny step of the drag – dozens of times a
+  second – and VLC's video couldn't keep up. It now moves it a few times a second and once more cleanly when you
+  stop, which keeps the picture up. (Double-clicking the picture to full screen and back was the old workaround.)
+
 ## 4.35 — PC: in-app updates really install
 - **PC:** pressing **Update** downloaded the new version but then didn't put it in place, so StarkTV opened again on the
   old version. The installer that swaps the files could be closed along with StarkTV before it started. It is now

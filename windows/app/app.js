@@ -570,7 +570,20 @@ async function playVlc(url, note) {
   clearTimeout(vlcWatch);
   vlcWatch = setTimeout(() => { if (S.engineNow === 'vlc' && $('#vlcState').dataset.s !== 'playing' && $('#vlcState').dataset.s !== 'paused') msg('VLC couldn’t open this stream. Try another channel, or wait a moment and try again.', true); }, 20000);
 }
+let vlcBoundsT = 0, vlcBoundsAt = 0;
 function sendVlcBounds() {
+  if (S.engineNow !== 'vlc') return;
+  if (TV) { vlcBoundsNow(); return; }                      // TV/phone: no window dragging, send straight away
+  // PC: dragging the window fires a flood of resize events; moving VLC's picture window on every one makes VLC drop
+  // its video output – the picture goes black while the sound keeps playing. Throttle to a few a second and always
+  // send one clean bounds after the drag stops; that single, settled change lets VLC rebuild, the same way toggling
+  // full screen does (which is why double-clicking the picture brings it back).
+  const now = Date.now();
+  clearTimeout(vlcBoundsT);
+  if (now - vlcBoundsAt >= 180) { vlcBoundsAt = now; vlcBoundsNow(); }
+  vlcBoundsT = setTimeout(() => { vlcBoundsAt = Date.now(); vlcBoundsNow(); }, 220);
+}
+function vlcBoundsNow() {
   if (S.engineNow !== 'vlc') return;
   const r = $('#playerWrap').getBoundingClientRect();
   window.native?.vlc?.bounds({ x: r.left, y: r.top, w: r.width, h: r.height });
